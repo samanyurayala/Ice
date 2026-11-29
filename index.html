@@ -1106,6 +1106,7 @@
       let finaleStarted = false;
       let finaleCrystals = [];
       const pendingRedClaims = new Set();
+      const JUMP_POINTS = 25;
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
       const FINALE_MULTIPLIER = 1.5;
@@ -2335,10 +2336,9 @@
         const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
 
         if (skater.isAirborne) {
-          const spinDir = turnInput !== 0 ? turnInput : 1;
-          const spinRate = 6.2 * dt;
-          skater.spinAngle += spinDir * spinRate;
-          skater.totalAirSpin += Math.abs(spinDir * spinRate);
+          const spinStep = turnInput * 6.2 * dt;
+          skater.spinAngle += spinStep;
+          skater.totalAirSpin += Math.abs(spinStep);
         } else {
           skater.heading += turnInput * 2.5 * dt;
           const targetTilt = -turnInput * 0.32;
@@ -2415,6 +2415,8 @@
             sound.playLand(true);
             spawnIceParticles(skater.pos, 22, 0x87e0fd);
           } else {
+            score += JUMP_POINTS;
+            trickFeedEl.textContent = `Jump +${JUMP_POINTS}`;
             sound.playLand(false);
             spawnIceParticles(skater.pos, 10, 0xffffff);
           }
