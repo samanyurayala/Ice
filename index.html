@@ -538,7 +538,7 @@
         &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> /
         <span class="key">←</span><span class="key">→</span> Turn / spin
         &nbsp;|&nbsp; <span class="key">SPACE</span> Jump &nbsp;|&nbsp;
-        <span class="key">SHIFT</span> Brake
+        <span class="key">E</span> Snowbank split &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
         </span>
         <span class="race-controls">
           <span class="key">W</span>/<span class="key">↑</span> Push off
@@ -963,32 +963,33 @@
         });
         const bootMat = new THREE.MeshStandardMaterial({ color: 0x1d3557 });
 
-        [-0.35, 0.35].forEach((offsetX) => {
+        const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+        const hips = [-1, 1].map(side => {
+          const hip = new THREE.Group();
+          hip.position.set(side * 0.28, 1.375, 0);
+          body.add(hip);
+
           const blade = new THREE.Mesh(
             new THREE.BoxGeometry(0.08, 0.18, 1.1),
             bladeMat,
           );
-          blade.position.set(offsetX, 0.09, 0);
-          body.add(blade);
+          blade.position.set(side * 0.07, 0.09 - hip.position.y, 0);
 
           const boot = new THREE.Mesh(
             new THREE.BoxGeometry(0.24, 0.32, 0.65),
             bootMat,
           );
-          boot.position.set(offsetX, 0.32, -0.05);
+          boot.position.set(side * 0.07, 0.32 - hip.position.y, -0.05);
           boot.castShadow = true;
-          body.add(boot);
-        });
 
-        const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
-        [-0.28, 0.28].forEach((offsetX) => {
           const leg = new THREE.Mesh(
             new THREE.CylinderGeometry(0.14, 0.12, 0.95, 10),
             pantsMat,
           );
-          leg.position.set(offsetX, 0.9, 0);
+          leg.position.y = 0.9 - hip.position.y;
           leg.castShadow = true;
-          body.add(leg);
+          hip.add(leg, boot, blade);
+          return hip;
         });
 
         const coatMat = new THREE.MeshStandardMaterial({
@@ -1003,15 +1004,19 @@
         torso.castShadow = true;
         body.add(torso);
 
-        [-0.48, 0.48].forEach((offsetX, idx) => {
+        const shoulders = [-1, 1].map(side => {
+          const shoulder = new THREE.Group();
+          shoulder.position.set(side * 0.39, 2.23, 0);
+          body.add(shoulder);
           const arm = new THREE.Mesh(
             new THREE.CylinderGeometry(0.1, 0.1, 0.85, 8),
             coatMat,
           );
-          arm.position.set(offsetX, 1.82, 0);
-          arm.rotation.z = idx === 0 ? -0.22 : 0.22;
+          arm.position.set(side * 0.09, 1.82 - shoulder.position.y, 0);
+          arm.rotation.z = side * 0.22;
           arm.castShadow = true;
-          body.add(arm);
+          shoulder.add(arm);
+          return shoulder;
         });
 
         const skinMat = new THREE.MeshStandardMaterial({ color: 0xffcdb2 });
@@ -1063,7 +1068,18 @@
         scarfTail.position.set(-.15,2.17,-.33);
         scarfTail.rotation.z = -.18;
         body.add(scarf,scarfTail);
-        return { group, body, shadow, palette };
+        return { group, body, shadow, palette, hips, shoulders, splitAmount: 0 };
+      }
+
+      function setSplitPose(rig, amount) {
+        if (rig.splitAmount === amount) return;
+        rig.splitAmount = amount;
+        const legAngle = amount * Math.PI / 2;
+        const armAngle = amount * 1.65;
+        rig.hips[0].rotation.z = -legAngle;
+        rig.hips[1].rotation.z = legAngle;
+        rig.shoulders[0].rotation.z = -armAngle;
+        rig.shoulders[1].rotation.z = armAngle;
       }
 
       let localRig = buildSkaterCharacter(0);
@@ -1107,6 +1123,7 @@
       let finaleCrystals = [];
       const pendingRedClaims = new Set();
       const POINTS_PER_SPIN = 100;
+      const SPLIT_POINTS = 75;
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
       const FINALE_MULTIPLIER = 1.5;
@@ -1157,6 +1174,8 @@
         spinAngle: 0,
         minSpinAngle: 0,
         maxSpinAngle: 0,
+        splitState: null,
+        splitPose: 0,
         tilt: 0,
         isAirborne: false,
         isBraking: false,
@@ -1837,6 +1856,8 @@
         entry.spinAngle = data.spinAngle;
         entry.tilt = data.tilt;
         entry.isAirborne = data.isAirborne;
+        const splitPose = data.isAirborne && Number.isFinite(data.splitPose) ? data.splitPose : 0;
+        setSplitPose(entry.rig, Math.max(0, Math.min(1, splitPose)));
         entry.isBraking = data.isBraking;
       }
 
@@ -2015,9 +2036,13 @@
        */
       const keys = {};
       const gravity = 34;
-      function startJump(verticalSpeed) {
+      const splitWindowSeconds = 0.15;
+      function startJump(source) {
         skater.isAirborne = true;
-        skater.vel.y = verticalSpeed;
+        const fromSnowbank = source === "snowbank";
+        skater.vel.y = fromSnowbank ? 17.5 : 14.5;
+        skater.splitState = fromSnowbank ? "ready" : null;
+        skater.splitPose = 0;
         skater.spinAngle = 0;
         skater.minSpinAngle = 0;
         skater.maxSpinAngle = 0;
@@ -2034,8 +2059,13 @@
           gameState === "PLAYING" &&
           !skater.isAirborne
         ) {
-          startJump(14.5);
+          startJump("space");
           spawnIceParticles(skater.pos, 14, 0xffffff);
+        } else if (e.code === "KeyE" && !e.repeat && gameState === "PLAYING" &&
+                   skater.isAirborne && skater.splitState === "ready") {
+          const atPeak = Math.abs(skater.vel.y) <= gravity * splitWindowSeconds;
+          skater.splitState = atPeak ? "active" : null;
+          if (!atPeak) trickFeedEl.textContent = skater.vel.y > 0 ? "Split too early" : "Split too late";
         }
       });
       window.addEventListener("keyup", (e) => {
@@ -2113,7 +2143,7 @@
         finaleCrystals = reds;
         pendingRedClaims.clear();
         document.getElementById("rush-label").hidden = true;
-        trickFeedEl.textContent = "Hit a snowbank at speed to catch some air.";
+        trickFeedEl.textContent = "Launch off a snowbank. Tap E at the peak to split.";
 
         crystals.forEach((c) => {
           scene.remove(c.mesh);
@@ -2138,6 +2168,9 @@
         skater.spinAngle = 0;
         skater.tilt = 0;
         skater.isAirborne = false;
+        skater.splitState = null;
+        skater.splitPose = 0;
+        setSplitPose(localRig, 0);
         skater.prevLeftUV = null;
         skater.prevRightUV = null;
         screenShake = 0;
@@ -2282,7 +2315,7 @@
             </div>
             <div class="final-row">
                 <span>Personal best</span>
-                <span>${Math.floor(bestScore)} pts</span>
+                <span>${Number(bestScore)} pts</span>
             </div>
         `;
           const restartBtn = document.getElementById("restart-btn");
@@ -2345,6 +2378,9 @@
 
         if (skater.isAirborne) {
           const timeToLand = (skater.vel.y + Math.sqrt(skater.vel.y ** 2 + 2 * gravity * skater.pos.y)) / gravity;
+          if (skater.splitState === "active") {
+            skater.splitPose = Math.min(1, skater.splitPose + dt * 8, timeToLand * 6);
+          }
           skater.spinAngle += turnInput * 8 * Math.min(dt, timeToLand);
           skater.minSpinAngle = Math.min(skater.minSpinAngle, skater.spinAngle);
           skater.maxSpinAngle = Math.max(skater.maxSpinAngle, skater.spinAngle);
@@ -2406,14 +2442,15 @@
           skater.tilt = 0;
 
           const rotations = Math.floor((skater.maxSpinAngle - skater.minSpinAngle) / (2 * Math.PI));
-          if (rotations >= 1) {
-            const pts = gainPoints(rotations * POINTS_PER_SPIN);
-            const label =
-              rotations === 1
-                ? "360° spin"
-                : rotations === 2
-                  ? "720° double"
-                  : `${rotations * 360}° spin`;
+          const split = skater.splitState === "active";
+          skater.splitState = null;
+          skater.splitPose = 0;
+          if (rotations || split) {
+            const pts = gainPoints(rotations * POINTS_PER_SPIN + (split ? SPLIT_POINTS : 0));
+            const tricks = [];
+            if (rotations) tricks.push(rotations === 2 ? "720° double" : `${rotations * 360}° spin`);
+            if (split) tricks.push("split jump");
+            const label = tricks.join(" + ");
             trickFeedEl.textContent = `Landed a ${label} for ${pts} points.`;
             spawn3DPopup(
               skater.pos.clone().add(new THREE.Vector3(0, 3.5, 0)),
@@ -2454,6 +2491,7 @@
         localRig.group.rotation.y = skater.heading;
         localRig.body.rotation.y = skater.spinAngle;
         localRig.body.rotation.z = skater.tilt;
+        setSplitPose(localRig, skater.splitPose);
 
         localRig.shadow.position.set(skater.pos.x, 0.03, skater.pos.z);
         localRig.shadow.scale.setScalar(Math.max(0.4, 1 - skater.pos.y / 14));
@@ -2557,7 +2595,7 @@
               tilt: skater.tilt,
               isAirborne: skater.isAirborne,
               isBraking: skater.isBraking,
-              ...(racing ? {raceId} : {score}),
+              ...(racing ? {raceId} : {score, splitPose: skater.splitPose}),
             };
 
             if (isHost) {
@@ -2627,8 +2665,8 @@
           const clearedSnowbank = obs.isSnowbank && skater.pos.y > 1.1;
 
           if (dist < obs.radius + .7 && obs.isSnowbank && !skater.isAirborne && currentSpeed > 10) {
-            startJump(17.5);
-            trickFeedEl.textContent = "Off the snowbank! Hold a turn key to spin.";
+            startJump("snowbank");
+            trickFeedEl.textContent = "Tap E at the peak for a split jump.";
             spawnIceParticles(skater.pos, 10, 0xe4f7ff);
             continue;
           }
