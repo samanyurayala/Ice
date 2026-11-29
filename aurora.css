@@ -91,6 +91,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 .divider::after, .divider::before { background: #4b666f; margin: 0 8px; }
 #lobby-status { font: 600 .85rem/1.4 var(--interface); color: #ffe2ad; min-height: 0; }
 #lobby-status:empty { display: none; }
+#lobby-status a { display: block; width: fit-content; padding: 4px 0; color: var(--ice); }
 #start-screen::after {
   content: "Aurora Basin";
   position: absolute;

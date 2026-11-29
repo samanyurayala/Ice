@@ -482,8 +482,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css" />
-    <link rel="stylesheet" href="./race.css?v=freestyle" />
+    <link rel="stylesheet" href="./aurora.css?v=party-links" />
+    <link rel="stylesheet" href="./race.css?v=freestyle-2" />
     <script src="./race-ui.js?v=freestyle"></script>
     <script src="./arena.js"></script>
     <script src="./race-art.js"></script>
@@ -2063,7 +2063,6 @@
               const link = document.createElement("a");
               link.textContent = "Open the matching game and join";
               link.href = `https://raw.githack.com/samanyurayala/Ice/${build.revision}/index.html#rink=${code}`;
-              link.style.color = "inherit";
               lobbyStatus.append(link);
               return;
             }
