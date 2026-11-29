@@ -505,7 +505,7 @@
         <div class="hud-box">
           <div class="hud-label">Seconds left</div>
           <div class="hud-value" id="time-display">60</div>
-          <div id="rush-label" hidden>1.5× points · Red crystals +400</div>
+          <div id="rush-label" role="status" hidden></div>
         </div>
       </div>
 
@@ -1040,10 +1040,11 @@
       let finaleCrystals = [];
       const pendingRedClaims = new Set();
       const NORMAL_CRYSTAL_POINTS = 100;
-      const RED_CRYSTAL_POINTS = NORMAL_CRYSTAL_POINTS * 4;
+      const RED_CRYSTAL_POINTS = 500;
+      const FINALE_MULTIPLIER = 1.5;
 
       function gainPoints(base) {
-        const points = timeLeft <= 10 ? base * 1.5 : base;
+        const points = finaleStarted ? base * FINALE_MULTIPLIER : base;
         score += points;
         return points;
       }
@@ -1051,17 +1052,19 @@
       function beginFinale() {
         finaleStarted = true;
         finaleCrystals.forEach(addCrystalFromData);
-        document.getElementById("rush-label").hidden = false;
-        trickFeedEl.textContent = "Red rush! Three crystals, 400 points each.";
+        const announcement = document.getElementById("rush-label");
+        announcement.hidden = false;
+        announcement.textContent = `All crystals ×${FINALE_MULTIPLIER}\nReds ${RED_CRYSTAL_POINTS} base → ${RED_CRYSTAL_POINTS * FINALE_MULTIPLIER}`;
+        trickFeedEl.textContent = "Red rush! Three red crystals just spawned.";
       }
 
       function takeRedCrystal(id, playerId) {
         const gem = crystals.find(c => c.id === id && c.isRed);
         if (!gem) return false;
         if (playerId === myId) {
-          score += RED_CRYSTAL_POINTS;
+          const points = gainPoints(RED_CRYSTAL_POINTS);
           sound.playCrystal();
-          spawn3DPopup(gem.mesh.position, "+400", "#ffb5bb");
+          spawn3DPopup(gem.mesh.position, `+${points}`, "#ffb5bb");
           spawnIceParticles(gem.mesh.position, 18, 0xff526c);
         }
         removeCrystalById(id);

@@ -131,7 +131,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 .lb-row.me { color: var(--ice); }
 #trick-feed-container { max-width: 40vw; }
 #trick-feed { color: #ffe1ae; height: auto; min-height: 1em; font: 600 .91rem/1.35 var(--interface); }
-#rush-label { margin-top: 5px; color: #ffd3c9; font: 700 .93rem/1.2 var(--display); letter-spacing: .045em; }
+#rush-label { margin-top: 5px; color: #ffd3c9; font: 700 .93rem/1.2 var(--display); letter-spacing: .045em; white-space: pre-line; }
 #controls-hint { font: 600 .76rem/1.55 var(--interface); color: #d6e2e4; padding: 8px 13px; }
 .key { padding: 1px 5px; border-radius: 2px; font: 700 .9rem var(--display); color: #f8fffb; background: #35515d; }
 #sound-toggle {
