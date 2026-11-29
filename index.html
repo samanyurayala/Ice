@@ -1122,8 +1122,9 @@
       let finaleStarted = false;
       let finaleCrystals = [];
       const pendingRedClaims = new Set();
-      const POINTS_PER_SPIN = 100;
+      const POINTS_PER_SPIN = 75;
       const SPLIT_POINTS = 75;
+      const SPIN_SPLIT_COMBO_POINTS = 200;
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
       const FINALE_CRYSTAL_MULTIPLIER = 1.5;
@@ -2446,7 +2447,8 @@
           skater.splitState = null;
           skater.splitPose = 0;
           if (rotations || split) {
-            const pts = rotations * POINTS_PER_SPIN + (split ? SPLIT_POINTS : 0);
+            const singleTrickPoints = split ? SPLIT_POINTS : rotations * POINTS_PER_SPIN;
+            const pts = split && rotations > 0 ? SPIN_SPLIT_COMBO_POINTS : singleTrickPoints;
             score += pts;
             const tricks = [];
             if (rotations) tricks.push(rotations === 2 ? "720° double" : `${rotations * 360}° spin`);
