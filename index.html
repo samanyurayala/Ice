@@ -1126,10 +1126,10 @@
       const SPLIT_POINTS = 75;
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
-      const FINALE_MULTIPLIER = 1.5;
+      const FINALE_CRYSTAL_MULTIPLIER = 1.5;
 
-      function gainPoints(base) {
-        const points = finaleStarted ? base * FINALE_MULTIPLIER : base;
+      function awardCrystalPoints(base) {
+        const points = finaleStarted ? base * FINALE_CRYSTAL_MULTIPLIER : base;
         score += points;
         return points;
       }
@@ -1139,7 +1139,7 @@
         finaleCrystals.forEach(addCrystalFromData);
         const announcement = document.getElementById("rush-label");
         announcement.hidden = false;
-        announcement.textContent = `All crystals ×${FINALE_MULTIPLIER}\nReds ${RED_CRYSTAL_POINTS} base → ${RED_CRYSTAL_POINTS * FINALE_MULTIPLIER}`;
+        announcement.textContent = `All crystals ×${FINALE_CRYSTAL_MULTIPLIER}\nReds ${RED_CRYSTAL_POINTS} base → ${RED_CRYSTAL_POINTS * FINALE_CRYSTAL_MULTIPLIER}`;
         trickFeedEl.textContent = "Red rush! Three red crystals just spawned.";
       }
 
@@ -1147,7 +1147,7 @@
         const gem = crystals.find(c => c.id === id && c.isRed);
         if (!gem) return false;
         if (playerId === myId) {
-          const points = gainPoints(RED_CRYSTAL_POINTS);
+          const points = awardCrystalPoints(RED_CRYSTAL_POINTS);
           sound.playCrystal();
           spawn3DPopup(gem.mesh.position, `+${points}`, "#ffb5bb");
           spawnIceParticles(gem.mesh.position, 18, 0xff526c);
@@ -2446,7 +2446,8 @@
           skater.splitState = null;
           skater.splitPose = 0;
           if (rotations || split) {
-            const pts = gainPoints(rotations * POINTS_PER_SPIN + (split ? SPLIT_POINTS : 0));
+            const pts = rotations * POINTS_PER_SPIN + (split ? SPLIT_POINTS : 0);
+            score += pts;
             const tricks = [];
             if (rotations) tricks.push(rotations === 2 ? "720° double" : `${rotations * 360}° spin`);
             if (split) tricks.push("split jump");
@@ -2629,7 +2630,7 @@
               }
               continue;
             }
-            const pts = gainPoints(c.isGolden ? 250 : NORMAL_CRYSTAL_POINTS);
+            const pts = awardCrystalPoints(c.isGolden ? 250 : NORMAL_CRYSTAL_POINTS);
             sound.playCrystal();
             spawnIceParticles(
               c.mesh.position,
