@@ -487,7 +487,7 @@
     <script src="./race-ui.js?v=freestyle"></script>
     <script src="./arena.js"></script>
     <script src="./race-art.js"></script>
-    <script src="./race.js"></script>
+    <script src="./race.js?v=race-obstacles"></script>
   </head>
   <body>
     <div id="game-container">
@@ -1282,6 +1282,8 @@
 
       let crystals = [];
       let crystalIdCounter = 0;
+      const STANDARD_ROCK_RADIUS = 2.1;
+      const ROCK_RADII = [1.15, 1.6, STANDARD_ROCK_RADIUS, 2.55];
       let obstacles = [];
       let particles = [];
 
@@ -2043,7 +2045,10 @@
             admitted = true;
             guestConns.set(id, connection);
             const supportsFreestyle = data.supportsFreestyle === true;
-            roomPlayers.set(id, {id, name, colorIndex, isHost:false, score:0, ready:false, supportsFreestyle});
+            roomPlayers.set(id, {
+              id, name, colorIndex, isHost: false, score: 0, ready: false,
+              supportsFreestyle, supportsRockSizes: data.supportsRockSizes === true,
+            });
             const notice = gameMode === "tricks" && !supportsFreestyle
               ? `${name}, open the host’s invite link and rejoin to play Freestyle.`
               : `${name} joined the party.`;
@@ -2167,7 +2172,7 @@
               lobbyStatus.append(link);
               return;
             }
-            connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true });
+            connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true });
           });
           connection.on("close", () => {
             if (peer === attempt && hostConn === connection) returnToMenu(admitted
@@ -2261,8 +2266,9 @@
           p.score = 0;
         });
         roundId++;
-        const layout = generateRoundLayout(roomPlayers.size);
         const playerList = Array.from(roomPlayers.values());
+        const useRockSizes = playerList.every(player => player.isHost || player.supportsRockSizes);
+        const layout = generateRoundLayout(playerList.length, useRockSizes);
         broadcastFromHost({
           type: "INIT_MATCH",
           mode: gameMode,
@@ -2447,7 +2453,17 @@
         return list;
       }
 
-      function generateRoundLayout(playerCount) {
+      function assignRockSizes(obstacles) {
+        const remaining = [];
+        for (const obstacle of obstacles) {
+          if (obstacle.isSnowbank) continue;
+          if (remaining.length === 0) remaining.push(...ROCK_RADII);
+          const pick = Math.floor(Math.random() * remaining.length);
+          obstacle.rockRadius = remaining.splice(pick, 1)[0];
+        }
+      }
+
+      function generateRoundLayout(playerCount, useRockSizes = true) {
         let obstacles;
         if (gameMode === "race") {
           showCourse(true);
@@ -2458,6 +2474,7 @@
         if (gameMode === "tricks" && !obstacles.some(obstacle => obstacle.isSnowbank)) {
           obstacles[0].isSnowbank = true;
         }
+        if (useRockSizes) assignRockSizes(obstacles);
         if (gameMode !== "crystal") return {obstacles, crystals: [], finaleCrystals: []};
         const crystalCount = Math.min(18, 9 + playerCount * 2);
         return {
@@ -2492,7 +2509,7 @@
             mesh = new THREE.Mesh(geo, mat);
             mesh.position.set(item.x, 0, item.z);
           } else {
-            radius = 2.1;
+            radius = ROCK_RADII.includes(item.rockRadius) ? item.rockRadius : STANDARD_ROCK_RADIUS;
             const geo = new THREE.DodecahedronGeometry(radius, 0);
             const mat = new THREE.MeshStandardMaterial({
               color: 0x3d5a80,
