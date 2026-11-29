@@ -87,8 +87,13 @@
   .mode-options span { min-height: 29px; }
 }
 @media (max-width: 600px) {
+  .race-board { min-width: 0; max-width: 57%; }
   .race-splits { gap: 11px; }
   .race-clock, .race-board { padding: 7px 10px; }
   #race-standings li { font-size: .75rem; }
+  #race-cue { position: absolute; top: 100%; width: max-content; max-width: calc(100% - 20px); }
   .results-actions { justify-content: center; }
+}
+@media (max-width: 600px) and (min-aspect-ratio: 4/3) {
+  #race-cue { position: fixed; top: 40%; max-width: 36vw; }
 }

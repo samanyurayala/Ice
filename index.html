@@ -482,8 +482,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=party-links" />
-    <link rel="stylesheet" href="./race.css?v=freestyle-2" />
+    <link rel="stylesheet" href="./aurora.css?v=viewport" />
+    <link rel="stylesheet" href="./race.css?v=viewport" />
     <script src="./race-ui.js?v=freestyle"></script>
     <script src="./arena.js"></script>
     <script src="./race-art.js"></script>
@@ -555,11 +555,13 @@
 
       <!-- Main Title & Entry Screen -->
       <div id="start-screen" class="overlay-screen">
-        <div class="location"><svg viewBox="0 0 36 27" aria-hidden="true"><path d="m1 23 10-16 7 11 8-16 9 21H1zM8 12l3 2 3-2m9-4 3 3 2-2"/></svg>Aurora Basin Skate Club</div>
-        <h1>Frost Glide</h1>
-        <p class="subtitle">
-          One minute on the ice. Grab crystals and land spins to score.
-        </p>
+        <header class="entry-heading">
+          <div class="location"><svg viewBox="0 0 36 27" aria-hidden="true"><path d="m1 23 10-16 7 11 8-16 9 21H1zM8 12l3 2 3-2m9-4 3 3 2-2"/></svg>Aurora Basin Skate Club</div>
+          <h1>Frost Glide</h1>
+          <p class="subtitle">
+            One minute on the ice. Grab crystals and land spins to score.
+          </p>
+        </header>
 
         <div class="lobby-panel">
           <div class="input-group">
@@ -613,8 +615,13 @@
             <span id="invite-feedback" role="status"></span>
             <input id="manual-invite" class="text-input" aria-label="Party invite link" readonly hidden />
           </div>
-          <div class="party-teamsheet">
-            <div class="party-mode">
+          <div class="party-views" role="group" aria-label="Lobby sections">
+            <button type="button" aria-controls="lobby-skaters" aria-pressed="true">Skaters</button>
+            <button type="button" aria-controls="lobby-mode" aria-pressed="false">Game mode</button>
+            <button type="button" aria-controls="lobby-chat" aria-pressed="false">Chat</button>
+          </div>
+          <div class="party-teamsheet" data-panel="lobby-skaters">
+            <div class="party-mode" id="lobby-mode">
               <fieldset id="party-mode-picker" class="mode-picker">
                 <legend class="hud-label">Game mode</legend>
                 <div class="party-mode-options">
@@ -643,17 +650,30 @@
               </fieldset>
               <p id="waiting-subtitle" class="party-mode-note"></p>
             </div>
-            <section class="party-roster" aria-labelledby="player-count-label">
+            <section class="party-roster" id="lobby-skaters" aria-labelledby="player-count-label">
               <div class="party-roster-head">
                 <h2 class="hud-label" id="player-count-label">Skaters · 1 of 8</h2>
                 <span id="party-ready-count" role="status">0 ready</span>
               </div>
               <ul class="roster-list" id="roster-list"></ul>
-              <button type="button" class="btn btn-secondary" id="party-ready" aria-pressed="false">Ready up</button>
+              <div class="roster-actions">
+                <button type="button" class="btn btn-secondary" id="party-ready" aria-pressed="false">Ready up</button>
+                <div class="party-pages" id="roster-pages" aria-label="Skater pages" role="group" hidden>
+                  <button type="button" id="roster-prev" aria-label="Previous skaters">‹</button>
+                  <span id="roster-page" aria-live="polite"></span>
+                  <button type="button" id="roster-next" aria-label="Next skaters">›</button>
+                </div>
+              </div>
             </section>
-            <section class="party-chat" aria-labelledby="party-chat-title">
-              <h2 class="hud-label" id="party-chat-title">Party chat</h2>
-              <div id="party-chat-log" role="log" aria-labelledby="party-chat-title" aria-relevant="additions" tabindex="0">
+            <section class="party-chat" id="lobby-chat" aria-labelledby="party-chat-title">
+              <div class="party-chat-head">
+                <h2 class="hud-label" id="party-chat-title">Party chat</h2>
+                <div class="party-pages" id="chat-pages" aria-label="Chat history" role="group" hidden>
+                  <button type="button" id="chat-older" aria-label="Older messages">Older</button>
+                  <button type="button" id="chat-newer" aria-label="Newer messages">Newer</button>
+                </div>
+              </div>
+              <div id="party-chat-log" role="log" aria-labelledby="party-chat-title" aria-relevant="additions">
                 <p class="chat-empty">No messages yet.</p>
               </div>
               <form id="party-chat-form">
@@ -1378,6 +1398,68 @@
           .join("");
       }
 
+      const rosterList = document.getElementById("roster-list");
+      const chatLog = document.getElementById("party-chat-log");
+      let rosterPage = 0;
+      let followChat = true;
+
+      function fitRosterPage() {
+        if (!rosterList.clientHeight) return;
+        const rowHeight = parseFloat(getComputedStyle(rosterList).getPropertyValue("--seat-height"));
+        const pageSize = Math.max(1, Math.floor(rosterList.clientHeight / rowHeight));
+        const pageCount = Math.max(1, Math.ceil(rosterList.children.length / pageSize));
+        rosterPage = Math.max(0, Math.min(rosterPage, pageCount - 1));
+        Array.from(rosterList.children).forEach((row, index) => {
+          row.hidden = Math.floor(index / pageSize) !== rosterPage;
+        });
+        document.getElementById("roster-pages").hidden = pageCount === 1;
+        document.getElementById("roster-page").textContent = `${rosterPage + 1}/${pageCount}`;
+        document.getElementById("roster-prev").disabled = rosterPage === 0;
+        document.getElementById("roster-next").disabled = rosterPage === pageCount - 1;
+      }
+
+      function fitChatPage() {
+        if (!chatLog.clientHeight) return;
+        if (followChat) chatLog.scrollTop = chatLog.scrollHeight;
+        const remaining = chatLog.scrollHeight - chatLog.clientHeight - chatLog.scrollTop;
+        document.getElementById("chat-pages").hidden = chatLog.scrollHeight <= chatLog.clientHeight + 1;
+        document.getElementById("chat-older").disabled = chatLog.scrollTop <= 1;
+        document.getElementById("chat-newer").disabled = remaining <= 1;
+        if (remaining <= 1) followChat = true;
+      }
+
+      function turnChatPage(direction) {
+        const line = parseFloat(getComputedStyle(chatLog).lineHeight);
+        followChat = false;
+        chatLog.scrollTop += direction * Math.max(line, chatLog.clientHeight - line * 2);
+        fitChatPage();
+      }
+
+      function showLobbyPanel(panelId) {
+        document.querySelector(".party-teamsheet").dataset.panel = panelId;
+        document.querySelectorAll(".party-views button").forEach(button => {
+          button.setAttribute("aria-pressed", String(button.getAttribute("aria-controls") === panelId));
+        });
+        fitRosterPage();
+        fitChatPage();
+      }
+
+      document.querySelectorAll(".party-views button").forEach(button => {
+        button.addEventListener("click", () => showLobbyPanel(button.getAttribute("aria-controls")));
+      });
+      document.getElementById("roster-prev").addEventListener("click", () => { rosterPage--; fitRosterPage(); });
+      document.getElementById("roster-next").addEventListener("click", () => { rosterPage++; fitRosterPage(); });
+      document.getElementById("chat-older").addEventListener("click", () => turnChatPage(-1));
+      document.getElementById("chat-newer").addEventListener("click", () => turnChatPage(1));
+      const fitLobbyContent = () => { fitRosterPage(); fitChatPage(); };
+      if (typeof ResizeObserver === "function") {
+        const lobbyLayout = new ResizeObserver(fitLobbyContent);
+        lobbyLayout.observe(rosterList);
+        lobbyLayout.observe(chatLog);
+      } else {
+        window.addEventListener("resize", fitLobbyContent);
+      }
+
       function renderWaitingRoomRoster() {
         const rosterEl = document.getElementById("roster-list");
         const activeKickId = document.activeElement?.dataset?.kickId;
@@ -1433,6 +1515,7 @@
           rows.push(row);
         }
         rosterEl.replaceChildren(...rows);
+        fitRosterPage();
         document.getElementById("party-ready-count").textContent = `${readyCount}/${roomPlayers.size} ready`;
         const readyButton = document.getElementById("party-ready");
         const ready = roomPlayers.get(myId)?.ready === true;
@@ -1451,15 +1534,16 @@
       function renderPartyChat() {
         const log = document.getElementById("party-chat-log");
         if (!partyChatHistory.length) {
+          followChat = true;
           if (!log.querySelector(".chat-empty")) {
             const empty = document.createElement("p");
             empty.className = "chat-empty";
             empty.textContent = "No messages yet.";
             log.replaceChildren(empty);
           }
+          fitChatPage();
           return;
         }
-        const followLatest = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
         log.querySelector(".chat-empty")?.remove();
         while (log.firstElementChild && Number(log.firstElementChild.dataset.messageId) < partyChatHistory[0].id) {
           log.firstElementChild.remove();
@@ -1480,7 +1564,8 @@
           row.append(author, " ", body);
           log.append(row);
         }
-        if (followLatest || partyChatHistory[partyChatHistory.length - 1].playerId === myId) log.scrollTop = log.scrollHeight;
+        if (partyChatHistory.at(-1).playerId === myId) followChat = true;
+        fitChatPage();
       }
 
       document.getElementById("party-ready").addEventListener("click", () => {
@@ -1545,6 +1630,13 @@
         url.hash = new URLSearchParams({ rink: document.getElementById("room-code-display").textContent });
         const feedback = document.getElementById("invite-feedback");
         const fallback = document.getElementById("manual-invite");
+        const copyButton = document.getElementById("copy-invite");
+        if (!fallback.hidden) {
+          fallback.hidden = true;
+          copyButton.textContent = "Copy invite link";
+          feedback.textContent = "";
+          return;
+        }
         try {
           await navigator.clipboard.writeText(url.href);
           fallback.hidden = true;
@@ -1552,8 +1644,9 @@
         } catch {
           fallback.value = url.href;
           fallback.hidden = false;
+          copyButton.textContent = "Done";
           fallback.select();
-          feedback.textContent = "Copy the selected link and send it to your friends.";
+          feedback.textContent = "Copy the selected invite link.";
         }
       });
 
@@ -1686,6 +1779,7 @@
         previewArena(gameMode);
         clearTimeout(connectionTimer);
         document.getElementById("manual-invite").hidden = true;
+        document.getElementById("copy-invite").textContent = "Copy invite link";
         document.getElementById("invite-feedback").textContent = "";
         document.getElementById("party-status").textContent = "";
         document.getElementById("room-code-display").textContent = code;
@@ -1693,6 +1787,9 @@
         startScreen.classList.add("hidden");
         gameoverScreen.classList.add("hidden");
         waitingRoomScreen.classList.remove("hidden");
+        rosterPage = 0;
+        followChat = true;
+        showLobbyPanel("lobby-skaters");
         renderWaitingRoomRoster();
         renderPartyChat();
         document.getElementById("party-title").focus();
@@ -2699,7 +2796,7 @@
             .map(
               (e, idx) => `
             <div class="final-row ${idx === 0 ? "winner" : ""}">
-                <span style="display:flex; align-items:center; gap:10px;">
+                <span class="final-skater">
                     <span>#${idx + 1}</span>
                     <span class="color-dot" style="background:${e.colorCss}"></span>
                     <span>${escapeHtml(e.name)} ${e.id === myId ? "(You)" : ""}</span>
