@@ -488,6 +488,7 @@
     <script src="./arena.js"></script>
     <script src="./race-art.js"></script>
     <script src="./race.js?v=race-obstacles"></script>
+    <script src="./rock-contact.js"></script>
   </head>
   <body>
     <div id="game-container">
@@ -2620,7 +2621,10 @@
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           scene.add(mesh);
-          obstacles.push({ mesh, radius, isSnowbank: item.isSnowbank });
+          obstacles.push({
+            mesh, radius, isSnowbank: item.isSnowbank,
+            rockCollider: item.isSnowbank ? null : RockContact.fromMesh(mesh),
+          });
         }
       }
 
@@ -3368,44 +3372,42 @@
             skater.pos.x - obs.mesh.position.x,
             skater.pos.z - obs.mesh.position.z,
           );
-          const clearedSnowbank = obs.isSnowbank && skater.pos.y > 1.1;
-
-          if (dist < obs.radius + .7 && obs.isSnowbank && !skater.isAirborne && skater.fall === 0 && currentSpeed > 10) {
-            startJump("snowbank");
-            if (!racing) trickFeedEl.textContent = "Tap E at the peak for a split jump.";
-            spawnIceParticles(skater.pos, 10, 0xe4f7ff);
-            continue;
-          }
-          if (dist < obs.radius + 0.7 && !clearedSnowbank && !(obs.isSnowbank && skater.isAirborne)) {
-            const pushDir = new THREE.Vector3(
-              skater.pos.x - obs.mesh.position.x,
-              0,
-              skater.pos.z - obs.mesh.position.z,
-            ).normalize();
-
-            skater.pos.x =
-              obs.mesh.position.x + pushDir.x * (obs.radius + 0.85);
-            skater.pos.z =
-              obs.mesh.position.z + pushDir.z * (obs.radius + 0.85);
-            skater.vel.x = pushDir.x * 14;
-            skater.vel.z = pushDir.z * 14;
-
-            const penalty = obs.isSnowbank ? 75 : 150;
-            score = Math.max(0, score - penalty);
-
-            screenShake = 0.6;
-            sound.playLand(false);
-            spawnIceParticles(skater.pos, 16, 0xff4d6d);
-            if (gameMode !== "race") {
-              spawn3DPopup(
-                skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
-                `-${penalty}`,
-                "#ff4d6d",
-              );
-              trickFeedEl.textContent = obs.isSnowbank
-                ? "Caught a snowbank. −75"
-                : "Hit a rock. −150";
+          if (obs.isSnowbank) {
+            if (dist >= obs.radius + 0.7 || skater.isAirborne || skater.pos.y > 1.1) continue;
+            if (skater.fall === 0 && currentSpeed > 10) {
+              startJump("snowbank");
+              if (!racing) trickFeedEl.textContent = "Tap E at the peak for a split jump.";
+              spawnIceParticles(skater.pos, 10, 0xe4f7ff);
+              continue;
             }
+          } else {
+            // Even extended limbs fit within one skater height of the physics origin.
+            if (dist > obs.radius + 3.5) continue;
+            localRig.group.position.copy(skater.pos);
+            if (!RockContact.touchesSkater(obs.rockCollider, localRig.group)) continue;
+          }
+
+          const pushDir = new THREE.Vector3(skater.pos.x - obs.mesh.position.x, 0, skater.pos.z - obs.mesh.position.z);
+          if (pushDir.lengthSq() < 1e-10) pushDir.set(-skater.vel.x, 0, -skater.vel.z);
+          if (pushDir.lengthSq() === 0) pushDir.x = 1;
+          pushDir.normalize();
+          const clearance = obs.isSnowbank ? 0.85 : RockContact.pushClearance(localRig.group, pushDir);
+          const separation = Math.max(dist, obs.radius + clearance);
+          skater.pos.x = obs.mesh.position.x + pushDir.x * separation;
+          skater.pos.z = obs.mesh.position.z + pushDir.z * separation;
+          skater.vel.x = pushDir.x * 14;
+          skater.vel.z = pushDir.z * 14;
+          localRig.group.position.copy(skater.pos);
+          localRig.shadow.position.set(skater.pos.x, 0.03, skater.pos.z);
+
+          const penalty = obs.isSnowbank ? 75 : 150;
+          score = Math.max(0, score - penalty);
+          screenShake = 0.6;
+          sound.playLand(false);
+          spawnIceParticles(skater.pos, 16, 0xff4d6d);
+          if (!racing) {
+            spawn3DPopup(skater.pos.clone().add(new THREE.Vector3(0, 3, 0)), `-${penalty}`, "#ff4d6d");
+            trickFeedEl.textContent = obs.isSnowbank ? "Caught a snowbank. −75" : "Hit a rock. −150";
           }
         }
 
