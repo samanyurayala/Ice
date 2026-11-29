@@ -484,7 +484,7 @@
     <link rel="stylesheet" href="./fonts/arcade.css" />
     <link rel="stylesheet" href="./aurora.css?v=viewport-2" />
     <link rel="stylesheet" href="./race.css?v=viewport" />
-    <script src="./race-ui.js?v=freestyle"></script>
+    <script src="./race-ui.js?v=three-turn"></script>
     <script src="./arena.js"></script>
     <script src="./race-art.js"></script>
     <script src="./race.js?v=race-obstacles"></script>
@@ -543,7 +543,7 @@
         <span class="key">←</span><span class="key">→</span> Turn / spin
         &nbsp;|&nbsp; <span class="key">SPACE</span> Jump &nbsp;|&nbsp;
         <span class="key">S</span> Hold in air to flip &nbsp;|&nbsp;
-        <span class="key">E</span> Snowbank split &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
+        <span class="key">E</span> Three-turn / snowbank split &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
         </span>
         <span class="race-controls">
           <span class="key">W</span>/<span class="key">↑</span> Push off
@@ -1112,6 +1112,10 @@
         head.position.y = 2.72;
         head.castShadow = true;
         outfit.add(head);
+        const goggles = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), bootMat);
+        goggles.scale.set(0.245, 0.07, 0.095);
+        goggles.position.set(0, 2.66, 0.25);
+        outfit.add(goggles);
 
         const hatMat = new THREE.MeshStandardMaterial({ color: palette.hat });
         const beanie = new THREE.Mesh(
@@ -1153,18 +1157,25 @@
         scarfTail.position.set(-.15,2.17,-.33);
         scarfTail.rotation.z = -.18;
         outfit.add(scarf,scarfTail);
-        return { group, body, shadow, palette, flipPivot, chest, hips, knees, shoulders, splitAmount: 0, tuckAmount: 0, fallAmount: 0 };
+        return { group, body, shadow, palette, flipPivot, chest, hips, knees, shoulders, splitAmount: 0, turnPose: 0, tuckAmount: 0, fallAmount: 0 };
       }
 
-      function setSplitPose(rig, amount) {
-        if (rig.splitAmount === amount) return;
+      function setSkatingPose(rig, amount, turn = 0) {
+        if (rig.splitAmount === amount && rig.turnPose === turn) return;
         rig.splitAmount = amount;
-        const legAngle = amount * Math.PI / 2;
-        const armAngle = amount * 1.65;
-        rig.hips[0].rotation.z = -legAngle;
-        rig.hips[1].rotation.z = legAngle;
-        rig.shoulders[0].rotation.z = -armAngle;
-        rig.shoulders[1].rotation.z = armAngle;
+        rig.turnPose = turn;
+        rig.chest.position.x = 0.18 * turn;
+        rig.chest.rotation.z = -0.12 * turn;
+        const armAngle = amount * 1.65 + Math.abs(turn) * 1.12;
+        for (let i = 0; i < rig.hips.length; i++) {
+          const side = i === 0 ? -1 : 1;
+          const freeLeg = Math.max(0, -side * turn);
+          rig.hips[i].rotation.y = side * freeLeg * 0.95;
+          rig.hips[i].rotation.z = side * (amount * Math.PI / 2 + freeLeg * 0.64);
+          rig.knees[i].rotation.z = side * freeLeg * 0.44;
+          rig.shoulders[i].rotation.z = side * armAngle;
+          rig.shoulders[i].rotation.y = turn * 0.3;
+        }
       }
 
       function setBackflipPose(rig, pitch, tuck, fall = 0) {
@@ -1225,6 +1236,7 @@
       const POINTS_PER_SPIN = 75;
       const SPLIT_POINTS = 75;
       const BACKFLIP_POINTS = 100;
+      const THREE_TURN_POINTS = 75;
       const COMBO_BONUS_BY_TRICK_COUNT = [0, 0, 50, 100];
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
@@ -1277,6 +1289,8 @@
         spinAngle: 0,
         minSpinAngle: 0,
         maxSpinAngle: 0,
+        turnYaw: 0,
+        turnPose: 0,
         splitState: null,
         splitPose: 0,
         flipState: null,
@@ -1362,6 +1376,7 @@
         pauseMenuOpen = true;
         pauseStartedAt = performance.now();
         for (const key in keys) keys[key] = false;
+        interruptThreeTurn();
         if (skater.flipState === "tucked") skater.flipState = "missed";
         if (!isMultiplayer) {
           gameState = "PAUSED";
@@ -2369,6 +2384,8 @@
           heading: Math.PI,
           targetHeading: Math.PI,
           spinAngle: 0,
+          turnYaw: 0,
+          turnPose: 0,
           tilt: 0,
           isAirborne: false,
           isBraking: false,
@@ -2403,9 +2420,12 @@
         entry.isAirborne = data.isAirborne;
         entry.isBraking = data.isBraking;
         entry.spinAngle = gameMode === "race" ? 0 : data.spinAngle;
+        const onIce = gameMode !== "race" && !data.isAirborne;
+        entry.turnYaw = onIce && Number.isFinite(data.turnYaw) ? data.turnYaw : 0;
+        entry.turnPose = onIce && Number.isFinite(data.turnPose) ? Math.max(-1, Math.min(1, data.turnPose)) : 0;
         if (gameMode === "race") return;
         const splitPose = data.isAirborne && Number.isFinite(data.splitPose) ? data.splitPose : 0;
-        setSplitPose(entry.rig, Math.max(0, Math.min(1, splitPose)));
+        setSkatingPose(entry.rig, Math.max(0, Math.min(1, splitPose)), entry.turnPose);
         setBackflipPose(entry.rig, Number.isFinite(data.flipPitch) ? data.flipPitch : 0,
           Number.isFinite(data.flipTuck) ? Math.max(0, Math.min(1, data.flipTuck)) : 0,
           Number.isFinite(data.fall) ? Math.max(0, Math.min(1, data.fall)) : 0);
@@ -2414,6 +2434,7 @@
       function handleRemotePlayerCollision(idA, idB) {
         if (gameMode === "race") return;
         if (idA === myId || idB === myId) {
+          interruptThreeTurn();
           score = Math.max(0, score - 150);
           screenShake = 0.5;
           sound.playLand(false);
@@ -2659,6 +2680,74 @@
       const splitWindowSeconds = 0.15;
       const fullFlip = 2 * Math.PI;
       const flipLandingTolerance = Math.PI / 5;
+      const pivotSeconds = 0.32;
+      const exitHoldSeconds = 1;
+      let carveSeconds = 0; // Signed by the direction of the entry edge.
+      let threeTurn = null;
+
+      function steeringInput() {
+        return Number(Boolean(keys.KeyA || keys.ArrowLeft)) - Number(Boolean(keys.KeyD || keys.ArrowRight));
+      }
+
+      function interruptThreeTurn() {
+        threeTurn = null;
+        carveSeconds = 0;
+      }
+
+      function startThreeTurn() {
+        if (threeTurn || skater.fall || skater.turnPose || keys.ShiftLeft || keys.ShiftRight) return;
+        const edge = steeringInput();
+        const entryTime = edge * carveSeconds;
+        if (!edge || entryTime < 0.20 || entryTime > 0.85) {
+          trickFeedEl.textContent = entryTime > 0.85
+            ? "Late pivot. Start a fresh curve, then tap E."
+            : "Build speed, start a curve, then tap E.";
+          return;
+        }
+        const notch = edge * Math.min(1.25, 0.06 * Math.hypot(skater.vel.x, skater.vel.z));
+        threeTurn = {
+          edge, elapsed: 0, scored: false, bladeOffset: 0,
+          inwardX: Math.cos(skater.heading) * notch,
+          inwardZ: -Math.sin(skater.heading) * notch,
+        };
+        trickFeedEl.textContent = "Hold the curve for one second.";
+      }
+
+      function updateThreeTurn(dt, steer, forwardSpeed) {
+        if (threeTurn && (steer !== threeTurn.edge || skater.isBraking || forwardSpeed < 3.5)) {
+          if (!threeTurn.scored) trickFeedEl.textContent = "Edge lost. Hold the same turn through the glide.";
+          interruptThreeTurn();
+        }
+        if (threeTurn) {
+          threeTurn.elapsed += dt;
+          const pivot = Math.min(1, threeTurn.elapsed / pivotSeconds);
+          // Cut the inward point of the tracing as the blade rolls onto its other edge.
+          const bladeOffset = (1 - Math.abs(2 * pivot - 1)) ** 2;
+          const offsetChange = bladeOffset - threeTurn.bladeOffset;
+          skater.pos.x += threeTurn.inwardX * offsetChange;
+          skater.pos.z += threeTurn.inwardZ * offsetChange;
+          threeTurn.bladeOffset = bladeOffset;
+          skater.turnYaw = threeTurn.edge * Math.PI * pivot * pivot * (3 - 2 * pivot);
+          skater.turnPose = threeTurn.edge * Math.min(1, threeTurn.elapsed / 0.14);
+        } else if (skater.turnYaw || skater.turnPose) {
+          skater.turnYaw -= Math.sign(skater.turnYaw) * Math.min(Math.abs(skater.turnYaw), dt * 10);
+          skater.turnPose -= Math.sign(skater.turnPose) * Math.min(Math.abs(skater.turnPose), dt * 3);
+        } else if (steer && forwardSpeed >= 8 && !skater.isBraking && !skater.isAirborne && !skater.fall) {
+          if (Math.sign(carveSeconds) !== steer) carveSeconds = 0;
+          carveSeconds = steer * Math.min(1, Math.abs(carveSeconds) + dt);
+        } else {
+          carveSeconds = 0;
+        }
+      }
+
+      function scoreThreeTurn() {
+        if (!threeTurn || threeTurn.scored || threeTurn.elapsed < pivotSeconds + exitHoldSeconds) return;
+        threeTurn.scored = true;
+        score += THREE_TURN_POINTS;
+        trickFeedEl.textContent = `Clean three-turn · +${THREE_TURN_POINTS}`;
+        spawn3DPopup(skater.pos.clone().add(new THREE.Vector3(0, 3.5, 0)), `+${THREE_TURN_POINTS} · three-turn`, "#ffd166");
+        sound.playLand(true);
+      }
 
       function resetBackflip() {
         skater.flipState = null;
@@ -2668,6 +2757,9 @@
       }
 
       function startJump(source) {
+        interruptThreeTurn();
+        skater.turnYaw = 0;
+        skater.turnPose = 0;
         skater.isAirborne = true;
         const fromSnowbank = source === "snowbank";
         skater.vel.y = fromSnowbank ? 17.5 : 14.5;
@@ -2700,6 +2792,8 @@
         } else if (e.code === "KeyS" && !e.repeat && skater.isAirborne && skater.flipState === null) {
           skater.flipState = "tucked";
           trickFeedEl.textContent = "Release S when your blades come back under you.";
+        } else if (e.code === "KeyE" && !e.repeat && !skater.isAirborne) {
+          startThreeTurn();
         } else if (e.code === "KeyE" && !e.repeat && skater.isAirborne && skater.splitState === "ready") {
           const atPeak = Math.abs(skater.vel.y) <= gravity * splitWindowSeconds;
           skater.splitState = atPeak ? "active" : null;
@@ -2725,8 +2819,9 @@
           return;
         }
 
-        const perpX = Math.cos(entity.heading);
-        const perpZ = -Math.sin(entity.heading);
+        const facing = entity.heading + entity.turnYaw;
+        const perpX = Math.cos(facing);
+        const perpZ = -Math.sin(facing);
         const offset = 0.35;
 
         const worldToUV = (wx, wz) => ({
@@ -2734,29 +2829,30 @@
           v: ((wz / RINK_RADIUS) * 0.5 + 0.5) * 1024,
         });
 
-        const leftUV = worldToUV(
+        const leftUV = entity.turnPose < -0.1 ? null : worldToUV(
           entity.pos.x + perpX * offset,
           entity.pos.z + perpZ * offset,
         );
-        const rightUV = worldToUV(
+        const rightUV = entity.turnPose > 0.1 ? null : worldToUV(
           entity.pos.x - perpX * offset,
           entity.pos.z - perpZ * offset,
         );
 
-        if (entity.prevLeftUV && entity.prevRightUV) {
+        if ((leftUV && entity.prevLeftUV) || (rightUV && entity.prevRightUV)) {
           trailCtx.strokeStyle = entity.isBraking
             ? "rgba(255, 255, 255, 0.55)"
-            : "rgba(202, 240, 248, 0.25)";
+            : entity.turnPose ? "rgba(202, 240, 248, 0.48)" : "rgba(202, 240, 248, 0.25)";
           trailCtx.lineWidth = entity.isBraking ? 3.5 : 2;
 
           trailCtx.beginPath();
-          trailCtx.moveTo(entity.prevLeftUV.u, entity.prevLeftUV.v);
-          trailCtx.lineTo(leftUV.u, leftUV.v);
-          trailCtx.stroke();
-
-          trailCtx.beginPath();
-          trailCtx.moveTo(entity.prevRightUV.u, entity.prevRightUV.v);
-          trailCtx.lineTo(rightUV.u, rightUV.v);
+          if (leftUV && entity.prevLeftUV) {
+            trailCtx.moveTo(entity.prevLeftUV.u, entity.prevLeftUV.v);
+            trailCtx.lineTo(leftUV.u, leftUV.v);
+          }
+          if (rightUV && entity.prevRightUV) {
+            trailCtx.moveTo(entity.prevRightUV.u, entity.prevRightUV.v);
+            trailCtx.lineTo(rightUV.u, rightUV.v);
+          }
           trailCtx.stroke();
 
           trailsDirty = true;
@@ -2793,7 +2889,7 @@
         finaleCrystals = gameMode === "crystal" ? reds : [];
         pendingRedClaims.clear();
         document.getElementById("rush-label").hidden = true;
-        trickFeedEl.textContent = racing ? "" : "Launch off a snowbank. Tap E at the peak to split.";
+        trickFeedEl.textContent = racing ? "" : "Skate into a curve. Tap E and hold the curve for a three-turn.";
 
         crystals.forEach((c) => {
           scene.remove(c.mesh);
@@ -2820,7 +2916,10 @@
         skater.isAirborne = false;
         skater.splitState = null;
         skater.splitPose = 0;
-        setSplitPose(localRig, 0);
+        interruptThreeTurn();
+        skater.turnYaw = 0;
+        skater.turnPose = 0;
+        setSkatingPose(localRig, 0);
         resetBackflip();
         setBackflipPose(localRig, 0, 0, 0);
         skater.prevLeftUV = null;
@@ -3037,11 +3136,9 @@
         const canSkate = !raceLocked && skater.fall === 0;
         const pushForward = canSkate && (keys["KeyW"] || keys["ArrowUp"]);
         const pushBack = canSkate && (keys["KeyS"] || keys["ArrowDown"]);
-        const turnLeft = canSkate && (keys["KeyA"] || keys["ArrowLeft"]);
-        const turnRight = canSkate && (keys["KeyD"] || keys["ArrowRight"]);
         skater.isBraking = keys["ShiftLeft"] || keys["ShiftRight"];
 
-        const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
+        const turnInput = canSkate ? steeringInput() : 0;
 
         if (skater.isAirborne && !racing) {
           const timeToLand = (skater.vel.y + Math.sqrt(skater.vel.y ** 2 + 2 * gravity * skater.pos.y)) / gravity;
@@ -3070,7 +3167,7 @@
           skater.minSpinAngle = Math.min(skater.minSpinAngle, skater.spinAngle);
           skater.maxSpinAngle = Math.max(skater.maxSpinAngle, skater.spinAngle);
         } else {
-          skater.heading += turnInput * 2.5 * dt;
+          skater.heading += turnInput * (threeTurn ? 0.85 : 2.5) * dt;
           const targetTilt = -turnInput * 0.32;
           skater.tilt += (targetTilt - skater.tilt) * 10 * dt;
         }
@@ -3082,8 +3179,8 @@
         );
 
         if (!skater.isAirborne) {
-          if (pushForward) skater.vel.addScaledVector(forward, 34 * dt);
-          if (pushBack) skater.vel.addScaledVector(forward, -20 * dt);
+          if (!threeTurn && pushForward) skater.vel.addScaledVector(forward, 34 * dt);
+          if (!threeTurn && pushBack) skater.vel.addScaledVector(forward, -20 * dt);
 
           const horizSpeed = Math.hypot(skater.vel.x, skater.vel.z);
           if (horizSpeed > 0.2) {
@@ -3111,6 +3208,7 @@
           skater.vel.x *= scale;
           skater.vel.z *= scale;
         }
+        if (!racing) updateThreeTurn(dt, turnInput, skater.vel.dot(forward));
 
         skater.pos.addScaledVector(skater.vel, dt);
         if (skater.isAirborne) {
@@ -3173,6 +3271,7 @@
           sampleLocalRacer(skater.pos);
           if (gameState !== "PLAYING") return;
         } else if (distFromCenter > RINK_RADIUS - 1.8) {
+          interruptThreeTurn();
           const normal = new THREE.Vector3(
             skater.pos.x,
             0,
@@ -3190,9 +3289,9 @@
         // Update Local Skater Visuals
         localRig.group.position.copy(skater.pos);
         localRig.group.rotation.y = skater.heading;
-        localRig.body.rotation.y = skater.spinAngle;
+        localRig.body.rotation.y = skater.spinAngle + skater.turnYaw;
         localRig.body.rotation.z = skater.tilt;
-        setSplitPose(localRig, skater.splitPose);
+        setSkatingPose(localRig, skater.splitPose, skater.turnPose);
         setBackflipPose(localRig, skater.flipPitch, skater.flipTuck, skater.fall);
 
         localRig.shadow.position.set(skater.pos.x, 0.03, skater.pos.z);
@@ -3214,7 +3313,7 @@
 
             entry.rig.group.position.copy(entry.pos);
             entry.rig.group.rotation.y = entry.heading;
-            entry.rig.body.rotation.y = entry.spinAngle;
+            entry.rig.body.rotation.y = entry.spinAngle + entry.turnYaw;
             entry.rig.body.rotation.z = entry.tilt;
 
             entry.rig.shadow.position.set(entry.pos.x, 0.03, entry.pos.z);
@@ -3257,6 +3356,7 @@
               now - (entry.lastCollisionTime || 0) > 1500
             ) {
               entry.lastCollisionTime = now;
+              interruptThreeTurn();
               score = Math.max(0, score - 150);
               screenShake = 0.6;
               sound.playLand(false);
@@ -3301,6 +3401,8 @@
               isBraking: skater.isBraking,
               ...(racing ? {} : {
                 score,
+                turnYaw: skater.turnYaw,
+                turnPose: skater.turnPose,
                 splitPose: skater.splitPose,
                 flipPitch: skater.flipPitch,
                 flipTuck: skater.flipTuck,
@@ -3387,6 +3489,7 @@
             if (!RockContact.touchesSkater(obs.rockCollider, localRig.group)) continue;
           }
 
+          interruptThreeTurn();
           const pushDir = new THREE.Vector3(skater.pos.x - obs.mesh.position.x, 0, skater.pos.z - obs.mesh.position.z);
           if (pushDir.lengthSq() < 1e-10) pushDir.set(-skater.vel.x, 0, -skater.vel.z);
           if (pushDir.lengthSq() === 0) pushDir.x = 1;
@@ -3410,6 +3513,8 @@
             trickFeedEl.textContent = obs.isSnowbank ? "Caught a snowbank. −75" : "Hit a rock. −150";
           }
         }
+
+        if (!racing) scoreThreeTurn();
 
         // Update 3D Ice Particles
         for (let i = particles.length - 1; i >= 0; i--) {
@@ -3485,6 +3590,7 @@
 
       window.addEventListener("blur", () => {
         for (const key in keys) keys[key] = false;
+        interruptThreeTurn();
         if (skater.flipState === "tucked") skater.flipState = "missed";
       });
 
