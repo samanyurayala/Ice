@@ -241,8 +241,8 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
   #waiting-room-screen h1 { text-align: left; font-size: clamp(2.7rem, 10vw, 3.8rem); }
   #game-container:has(#waiting-room-screen:not(.hidden)) #sound-toggle { top: 10px; bottom: auto; }
   .party-teamsheet { grid-template-columns: 1fr; gap: 16px; padding: 14px; }
-  .party-mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .party-mode-choice { gap: 7px; padding: 7px; height: 100%; }
+  .party-mode-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .party-mode-choice { flex-direction: column; text-align: center; gap: 4px; padding: 7px 3px; height: 100%; }
   .party-mode-choice svg { width: 17px; }
   .party-mode-choice strong { font-size: 1.02rem; }
   .party-invite, .party-actions { padding: 12px 14px; }

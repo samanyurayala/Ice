@@ -483,8 +483,8 @@
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
     <link rel="stylesheet" href="./aurora.css" />
-    <link rel="stylesheet" href="./race.css" />
-    <script src="./race-ui.js"></script>
+    <link rel="stylesheet" href="./race.css?v=freestyle" />
+    <script src="./race-ui.js?v=freestyle"></script>
     <script src="./arena.js"></script>
     <script src="./race-art.js"></script>
     <script src="./race.js"></script>
@@ -574,6 +574,10 @@
                 <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 9-7 11-7-11zM5 11h14m-7-9-2 9 2 11 2-11z"/></svg>Crystal rush</span>
               </label>
               <label>
+                <input type="radio" name="game-mode" value="tricks" />
+                <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19c5 2 13 2 18-1M5 15c4 0 9-4 9-8 0-3-4-4-6-2-2 3 1 6 5 6h6m-3-3 3 3-3 3"/></svg>Freestyle</span>
+              </label>
+              <label>
                 <input type="radio" name="game-mode" value="race" />
                 <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V4m0 0c5-4 10 4 16 0v9c-6 4-11-4-16 0"/><path d="M9 4v8m5-6v8M4 8c5-4 10 4 16 0"/></svg>Track race</span>
               </label>
@@ -603,6 +607,7 @@
             <div class="party-code">
               <div class="hud-label">Party code</div>
               <div class="room-code-badge" id="room-code-display">----</div>
+              <span id="room-service-status" role="status"></span>
             </div>
             <button type="button" id="copy-invite" class="btn btn-secondary">Copy invite link</button>
             <span id="invite-feedback" role="status"></span>
@@ -618,6 +623,13 @@
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 9-7 11-7-11zM5 11h14m-7-9-2 9 2 11 2-11z"/></svg>
                       <span><strong id="party-crystal-name">Crystal rush</strong><small id="party-crystal-format">60-second score run</small></span>
+                    </span>
+                  </label>
+                  <label>
+                    <input type="radio" name="party-mode" value="tricks" aria-labelledby="party-tricks-name" aria-describedby="party-tricks-format" />
+                    <span class="party-mode-choice">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19c5 2 13 2 18-1M5 15c4 0 9-4 9-8 0-3-4-4-6-2-2 3 1 6 5 6h6m-3-3 3 3-3 3"/></svg>
+                      <span><strong id="party-tricks-name">Freestyle</strong><small id="party-tricks-format">2-minute trick run</small></span>
                     </span>
                   </label>
                   <label>
@@ -1175,7 +1187,6 @@
 
       let netSendTimer = 0;
       let score = 0;
-      let bestScore = localStorage.getItem("frostGlide3DBest") || 0;
       let timeLeft = 60;
       let roundDeadline = 0;
       let finaleStarted = false;
@@ -1196,6 +1207,7 @@
       }
 
       function beginFinale() {
+        if (gameMode !== "crystal" || finaleStarted) return;
         finaleStarted = true;
         finaleCrystals.forEach(addCrystalFromData);
         const announcement = document.getElementById("rush-label");
@@ -1510,6 +1522,14 @@
        * MULTIPLAYER NETWORKING (PeerJS Star Topology)
        */
       const ROOM_PREFIX = "frost-glide-aurora-v5-";
+      const roomBuilds = [
+        { prefix: ROOM_PREFIX },
+        { prefix: "frost-glide-aurora-v4-", revision: "38092359882824a610406e1edfd6da044310183f" },
+        { prefix: "frost-glide-aurora-v3-", revision: "825ba9fe2d248d0d410b597e9d2d1b8526a71787" },
+        { prefix: "frost-glide-aurora-v2-", revision: "60d0573b46ee494534d9c2069784700c0b5a8ea8" },
+        { prefix: "frost-glide-aurora-v1-", revision: "21703037c92af4d6177935ca6e42eb028628b786" },
+        { prefix: "frost-glide-3d-v2-", revision: "16483b0aad809ebe96673247b8cce9ede0b92e7a" },
+      ];
 
       const inviteCode = new URLSearchParams(location.hash.slice(1)).get("rink")?.toUpperCase();
       if (/^[A-Z2-9]{4}$/.test(inviteCode || "")) {
@@ -1556,6 +1576,11 @@
 
       const CONNECTION_TIMEOUT = 18000;
       let connectionTimer = 0;
+      let reconnectTimer = 0;
+
+      function signalingError(type) {
+        return ["network", "socket-closed", "socket-error", "server-error"].includes(type);
+      }
 
       function lockMenu(locked) {
         for (const id of ["solo-btn", "host-btn", "join-btn"]) {
@@ -1582,6 +1607,8 @@
 
       function returnToMenu(message, finishSending = false) {
         clearTimeout(connectionTimer);
+        clearTimeout(reconnectTimer);
+        document.getElementById("room-service-status").textContent = "";
         const oldPeer = peer;
         peer = null;
         hostConn = null;
@@ -1626,6 +1653,22 @@
           connectionTimer = setTimeout(() => {
             if (peer === attempt) returnToMenu(timeoutMessage);
           }, CONNECTION_TIMEOUT);
+          let reconnectDelay = 1000;
+          attempt.on("disconnected", () => {
+            if (peer !== attempt || !isMultiplayer || attempt.destroyed) return;
+            if (isHost) document.getElementById("room-service-status").textContent = "Reconnecting room code…";
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(() => {
+              if (peer === attempt && attempt.disconnected && !attempt.destroyed) attempt.reconnect();
+            }, reconnectDelay);
+            reconnectDelay = Math.min(15000, reconnectDelay * 2);
+          });
+          attempt.on("open", () => {
+            if (peer !== attempt) return;
+            clearTimeout(reconnectTimer);
+            reconnectDelay = 1000;
+            if (isHost) document.getElementById("room-service-status").textContent = "";
+          });
           attempt.on("close", () => {
             if (peer === attempt) returnToMenu("The rink connection closed. Host again or reconnect with the room code.");
           });
@@ -1824,11 +1867,19 @@
 
       function setPartyMode(mode) {
         if (!isHost || gameState !== "LOBBY" || gameMode === mode ||
-            (mode !== "race" && mode !== "crystal")) return;
+            !RaceUI.isGameMode(mode)) return;
+        if (mode === "tricks" && !partySupportsFreestyle()) return;
         gameMode = mode;
         resetPartyReadiness();
         previewArena(mode);
-        syncRosterToAll(mode === "race" ? "Track Race selected. Ready up again." : "Crystal Rush selected. Ready up again.");
+        syncRosterToAll(`${RaceUI.modeName(mode)} selected. Ready up again.`);
+      }
+
+      function partySupportsFreestyle() {
+        const olderGuest = Array.from(roomPlayers.values()).find(p => !p.isHost && !p.supportsFreestyle);
+        if (!olderGuest) return true;
+        syncRosterToAll(`${olderGuest.name} needs the host’s invite link for Freestyle. Open the link and rejoin.`);
+        return false;
       }
 
       function removePartyMember(id, connection, notice) {
@@ -1890,8 +1941,12 @@
             const colorIndex = getNextAvailableColorIndex();
             admitted = true;
             guestConns.set(id, connection);
-            roomPlayers.set(id, {id, name, colorIndex, isHost:false, score:0, ready:false});
-            syncRosterToAll(`${name} joined the party.`, connection);
+            const supportsFreestyle = data.supportsFreestyle === true;
+            roomPlayers.set(id, {id, name, colorIndex, isHost:false, score:0, ready:false, supportsFreestyle});
+            const notice = gameMode === "tricks" && !supportsFreestyle
+              ? `${name}, open the host’s invite link and rejoin to play Freestyle.`
+              : `${name} joined the party.`;
+            syncRosterToAll(notice, connection);
             return;
           }
           if (guestConns.get(id) !== connection) return;
@@ -1917,9 +1972,9 @@
             broadcastFromHost({...data, id}, id);
           } else if (gameMode === "race") {
             return;
-          } else if (data.type === "RED_CLAIM") {
+          } else if (gameMode === "crystal" && data.type === "RED_CLAIM") {
             acceptRedClaim(data.id, id);
-          } else if (data.type === "CRYSTAL_TAKEN") {
+          } else if (gameMode === "crystal" && data.type === "CRYSTAL_TAKEN") {
             removeCrystalById(data.id);
             if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
             broadcastFromHost(data, id);
@@ -1949,7 +2004,7 @@
         });
         attempt.on("error", error => {
           if (peer !== attempt) return;
-          if (isHost && (error.type === "webrtc" || error.type === "peer-unavailable")) return;
+          if (isHost && (signalingError(error.type) || ["webrtc", "peer-unavailable", "unavailable-id"].includes(error.type))) return;
           returnToMenu(error.type === "unavailable-id"
             ? "That room code was already in use. Host again for a new code."
             : "The room service is unavailable. Check your connection and try hosting again.");
@@ -1966,31 +2021,64 @@
           "Connection timed out. Check the host’s invite link and try again. Your network may block peer connections.");
         if (!attempt) return;
         let admitted = false;
+        let buildIndex = 0;
         attempt.on("error", error => {
           if (peer !== attempt) return;
-          returnToMenu(error.type === "peer-unavailable"
-            ? `No rink found for ${code}. Open your host’s invite and check the code.`
-            : "Could not connect to the rink. Check your network and try again.");
+          if (admitted && (signalingError(error.type) || error.type === "unavailable-id")) return;
+          if (error.type === "peer-unavailable" && hostConn && !admitted) {
+            if (error.message !== `Could not connect to peer ${hostConn.peer}`) return;
+            const expired = hostConn;
+            hostConn = null;
+            expired.close();
+            if (++buildIndex < roomBuilds.length) {
+              lobbyStatus.textContent = `Looking for ${code} in earlier versions…`;
+              connectToRoom();
+            } else {
+              returnToMenu(`No host answered for ${code}. Check the code or ask the host to copy their invite link.`);
+            }
+            return;
+          }
+          returnToMenu("Could not reach the room service. Check your connection and try again.");
         });
         attempt.on("open", id => {
           if (peer !== attempt || hostConn) return;
           myId = id;
-          const connection = attempt.connect(ROOM_PREFIX + code, { reliable: true });
+          connectToRoom();
+        });
+        function connectToRoom() {
+          const build = roomBuilds[buildIndex];
+          const connection = attempt.connect(build.prefix + code, { reliable: true });
           if (!connection) { returnToMenu("Could not open a connection to the host. Try joining again."); return; }
           hostConn = connection;
+          clearTimeout(connectionTimer);
+          connectionTimer = setTimeout(() => {
+            if (peer === attempt && hostConn === connection) {
+              returnToMenu(`Timed out connecting to ${code}. Ask the host to check their connection and send their invite link.`);
+            }
+          }, CONNECTION_TIMEOUT);
           connection.on("open", () => {
-            if (peer === attempt) connection.send({ type:"JOIN_REQUEST", name:myName });
+            if (peer !== attempt || hostConn !== connection) return;
+            if (build.revision) {
+              returnToMenu(`Found party ${code} on an earlier version. `);
+              const link = document.createElement("a");
+              link.textContent = "Open the matching game and join";
+              link.href = `https://raw.githack.com/samanyurayala/Ice/${build.revision}/index.html#rink=${code}`;
+              link.style.color = "inherit";
+              lobbyStatus.append(link);
+              return;
+            }
+            connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true });
           });
           connection.on("close", () => {
-            if (peer === attempt) returnToMenu(admitted
+            if (peer === attempt && hostConn === connection) returnToMenu(admitted
               ? "The host disconnected. Use the room code to reconnect if the rink is still open."
               : "The host closed the connection before you joined. Check the invite and try again.");
           });
           connection.on("error", () => {
-            if (peer === attempt) returnToMenu("Connection to the host failed. Check your network and try the invite again.");
+            if (peer === attempt && hostConn === connection) returnToMenu("Connection to the host failed. Check your network and try the invite again.");
           });
           connection.on("data", data => {
-            if (peer !== attempt || !data) return;
+            if (peer !== attempt || hostConn !== connection || !data) return;
             if (data.type === "KICKED" || data.type === "PARTY_CLOSED") {
               returnToMenu(data.type === "KICKED"
                 ? "The host removed you from the party."
@@ -2008,7 +2096,7 @@
               readyRevision = data.readyRevision;
               roundId = data.roundId;
               const oldMode = gameMode;
-              gameMode = data.mode === "race" ? "race" : "crystal";
+              gameMode = RaceUI.isGameMode(data.mode) ? data.mode : "crystal";
               roomPlayers.clear();
               data.players.forEach(p => roomPlayers.set(p.id,p));
               myColorIndex = roomPlayers.get(myId).colorIndex;
@@ -2044,10 +2132,10 @@
                 applyRemotePlayerState(data.id, data);
               } else if (gameMode === "race") {
                 if (data.type === "RACE_UPDATE") receiveRaceUpdate(data);
-              } else if (data.type === "RED_TAKEN") {
+              } else if (gameMode === "crystal" && data.type === "RED_TAKEN") {
                 if (!finaleStarted) beginFinale();
                 takeRedCrystal(data.id, data.playerId);
-              } else if (data.type === "CRYSTAL_TAKEN") {
+              } else if (gameMode === "crystal" && data.type === "CRYSTAL_TAKEN") {
                 removeCrystalById(data.id);
                 if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
               } else if (data.type === "PLAYER_COLLISION") {
@@ -2055,7 +2143,7 @@
               }
             }
           });
-        });
+        }
       });
 
       document
@@ -2067,29 +2155,24 @@
 
       function launchHostMatch() {
         if (!isHost || gameState !== "LOBBY") return;
+        if (gameMode === "tricks" && !partySupportsFreestyle()) return;
         resetPartyReadiness();
         roomPlayers.forEach((p) => {
           p.score = 0;
         });
-        const racing = gameMode === "race";
         roundId++;
-        const obstacleData = racing ? [] : generateObstacleData(16);
-        const gemCount = racing ? 0 : Math.min(18, 9 + roomPlayers.size * 2);
-        const crystalData = Array.from({length: gemCount}, () => generateCrystalData());
-        const reds = racing ? [] : generateFinaleCrystals(obstacleData);
+        const layout = generateRoundLayout(roomPlayers.size);
         const playerList = Array.from(roomPlayers.values());
         broadcastFromHost({
           type: "INIT_MATCH",
           mode: gameMode,
           readyRevision,
           roundId,
-          obstacles: obstacleData,
-          crystals: crystalData,
-          finaleCrystals: reds,
+          ...layout,
           players: playerList,
         });
 
-        startMultiplayerMatch(obstacleData, crystalData, reds);
+        startMultiplayerMatch(layout.obstacles, layout.crystals, layout.finaleCrystals);
       }
 
       /**
@@ -2202,6 +2285,7 @@
       }
 
       function addCrystalFromData(data) {
+        if (gameMode !== "crystal") return;
         const geo = new THREE.OctahedronGeometry(data.isRed ? 1.45 : data.isGolden ? 1.15 : 0.9, 0);
         const mat = new THREE.MeshStandardMaterial({
           color: data.isRed ? 0xff304e : data.isGolden ? 0xffd166 : 0x00f5d4,
@@ -2261,6 +2345,20 @@
           });
         }
         return list;
+      }
+
+      function generateRoundLayout(playerCount) {
+        const obstacles = gameMode === "race" ? [] : generateObstacleData(16);
+        if (gameMode === "tricks" && !obstacles.some(obstacle => obstacle.isSnowbank)) {
+          obstacles[0].isSnowbank = true;
+        }
+        if (gameMode !== "crystal") return {obstacles, crystals: [], finaleCrystals: []};
+        const crystalCount = Math.min(18, 9 + playerCount * 2);
+        return {
+          obstacles,
+          crystals: Array.from({length: crystalCount}, generateCrystalData),
+          finaleCrystals: generateFinaleCrystals(obstacles),
+        };
       }
 
       function buildObstaclesFromData(dataList) {
@@ -2372,7 +2470,7 @@
           startJump("space");
           spawnIceParticles(skater.pos, 14, 0xffffff);
         } else if (e.code === "KeyS" && !e.repeat && gameState === "PLAYING" &&
-                   gameMode === "crystal" && skater.isAirborne && skater.flipState === null) {
+                   gameMode !== "race" && skater.isAirborne && skater.flipState === null) {
           skater.flipState = "tucked";
           trickFeedEl.textContent = "Release S when your blades come back under you.";
         } else if (e.code === "KeyE" && !e.repeat && gameState === "PLAYING" &&
@@ -2460,10 +2558,11 @@
           resetRaceTiming(roster);
         }
         score = 0;
-        timeLeft = 60;
-        roundDeadline = performance.now() + 60000;
+        timeLeft = gameMode === "tricks" ? 120 : 60;
+        timeEl.textContent = timeLeft;
+        roundDeadline = performance.now() + timeLeft * 1000;
         finaleStarted = false;
-        finaleCrystals = reds;
+        finaleCrystals = gameMode === "crystal" ? reds : [];
         pendingRedClaims.clear();
         document.getElementById("rush-label").hidden = true;
         trickFeedEl.textContent = "Launch off a snowbank. Tap E at the peak to split.";
@@ -2527,17 +2626,11 @@
           showCourse(true);
           const start = raceCourse.spawn(0);
           skater.pos.set(start.x, 0, start.z);
-          resetCommonMatchState([], [], []);
-          return;
+        } else {
+          skater.pos.set(0, 0, 0);
         }
-        skater.pos.set(0, 0, 0);
-
-        const obs = generateObstacleData(16);
-        const crys = [];
-        const soloGemCount = Math.min(18, 9 + 1 * 2);
-        for (let i = 0; i < soloGemCount; i++) crys.push(generateCrystalData());
-
-        resetCommonMatchState(obs, crys, generateFinaleCrystals(obs));
+        const layout = generateRoundLayout(1);
+        resetCommonMatchState(layout.obstacles, layout.crystals, layout.finaleCrystals);
       }
 
       function startMultiplayerMatch(obstacleData, crystalData, reds) {
@@ -2628,10 +2721,10 @@
               " Waiting for the host to return to the party.";
           }
         } else {
-          const previousBest = Number(bestScore);
+          const bestScoreKey = gameMode === "tricks" ? "frostGlideFreestyleBest" : "frostGlide3DBest";
+          const previousBest = Number(localStorage.getItem(bestScoreKey)) || 0;
           if (score > previousBest) {
-            bestScore = score;
-            localStorage.setItem("frostGlide3DBest", bestScore);
+            localStorage.setItem(bestScoreKey, score);
           }
           document.getElementById("gameover-title").textContent =
             "Time’s up";
@@ -2644,7 +2737,7 @@
             </div>
             <div class="final-row">
                 <span>Personal best</span>
-                <span>${Number(bestScore)} pts</span>
+                <span>${Math.max(score, previousBest)} pts</span>
             </div>
         `;
           const restartBtn = document.getElementById("restart-btn");
@@ -2698,7 +2791,7 @@
             endGame();
             return;
           }
-          if (timeLeft <= 10 && !finaleStarted) beginFinale();
+          if (gameMode === "crystal" && timeLeft <= 10 && !finaleStarted) beginFinale();
           timeEl.textContent = Math.ceil(timeLeft);
         }
 

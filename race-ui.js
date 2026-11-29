@@ -5,6 +5,20 @@ window.RaceUI = (() => {
   let goUntil = 0;
   let courseMap;
 
+  const modes = {
+    crystal: {name: "Crystal Rush", description: "One minute to collect crystals and land tricks. Highest score wins."},
+    tricks: {name: "Freestyle", description: "Two minutes to land spins, splits and backflips. Chain tricks in one jump to score a combo."},
+    race: {name: "Track Race", description: "Three laps of Switchback Circuit. First across the line wins."},
+  };
+
+  function isGameMode(mode) {
+    return Object.hasOwn(modes, mode);
+  }
+
+  function modeName(mode) {
+    return modes[mode].name;
+  }
+
   function selectedMode() {
     return document.querySelector('input[name="game-mode"]:checked').value;
   }
@@ -17,10 +31,8 @@ window.RaceUI = (() => {
   }
 
   function showLobby(mode) {
-    el("waiting-subtitle").textContent = mode === "race"
-      ? "Three laps of Switchback Circuit. First across the line wins."
-      : "One minute to collect crystals and land tricks. Highest score wins.";
-    el("host-start-match-btn").textContent = mode === "race" ? "Start race" : "Start Crystal Rush";
+    el("waiting-subtitle").textContent = modes[mode].description;
+    el("host-start-match-btn").textContent = mode === "race" ? "Start race" : "Start " + modeName(mode);
   }
 
   function setMode(mode) {
@@ -169,11 +181,12 @@ window.RaceUI = (() => {
     const subtitle = document.querySelector("#start-screen .subtitle");
     const original = subtitle.textContent.trim();
     document.querySelector(".mode-picker").addEventListener("change", () => {
-      const race = selectedMode() === "race";
-      subtitle.textContent = race ? "Switchback Circuit. Carry speed through the S-bends and brake for the hairpin. Three laps to the flag." : original;
+      const mode = selectedMode();
+      const race = mode === "race";
+      subtitle.textContent = mode === "crystal" ? original : modes[mode].description;
       el("solo-btn").textContent = race ? "Race solo" : "Skate solo";
     });
   });
 
-  return {selectedMode, setMode, showLobby, update, results};
+  return {selectedMode, isGameMode, modeName, setMode, showLobby, update, results};
 })();

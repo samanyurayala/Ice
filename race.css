@@ -7,7 +7,7 @@
 .mode-picker legend { margin: 0 0 7px; padding: 0; }
 .mode-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border: 1px solid #627982;
@@ -20,9 +20,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 3px 6px;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 46px;
+  padding: 4px 2px;
   border-radius: 2px;
   font: 700 1rem/1.1 var(--display);
   letter-spacing: .06em;
