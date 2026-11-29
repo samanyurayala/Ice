@@ -538,6 +538,7 @@
         &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> /
         <span class="key">←</span><span class="key">→</span> Turn / spin
         &nbsp;|&nbsp; <span class="key">SPACE</span> Jump &nbsp;|&nbsp;
+        <span class="key">S</span> Hold in air to flip &nbsp;|&nbsp;
         <span class="key">E</span> Snowbank split &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
         </span>
         <span class="race-controls">
@@ -950,11 +951,20 @@
         { coat: 0x8ac926, hat: 0xff595e, css: "#8ac926" }, // Lime / Crimson
       ];
 
+      const flipPivotHeight = 1.45;
       function buildSkaterCharacter(colorIndex) {
         const palette = SKATER_PALETTE[colorIndex % SKATER_PALETTE.length];
         const group = new THREE.Group();
         const body = new THREE.Group();
         group.add(body);
+        const flipPivot = new THREE.Group();
+        flipPivot.position.y = flipPivotHeight;
+        body.add(flipPivot);
+        const chest = new THREE.Group();
+        flipPivot.add(chest);
+        const outfit = new THREE.Group();
+        outfit.position.y = -flipPivot.position.y;
+        chest.add(outfit);
 
         const bladeMat = new THREE.MeshStandardMaterial({
           color: 0xe2e8f0,
@@ -964,31 +974,44 @@
         const bootMat = new THREE.MeshStandardMaterial({ color: 0x1d3557 });
 
         const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+        const knees = [];
         const hips = [-1, 1].map(side => {
           const hip = new THREE.Group();
-          hip.position.set(side * 0.28, 1.375, 0);
-          body.add(hip);
+          hip.position.set(side * 0.28, 1.375 - flipPivotHeight, 0);
+          flipPivot.add(hip);
+          const knee = new THREE.Group();
+          knee.position.y = -0.475;
+          const kneeHeight = flipPivotHeight + hip.position.y + knee.position.y;
+          hip.add(knee);
+          knees.push(knee);
 
           const blade = new THREE.Mesh(
             new THREE.BoxGeometry(0.08, 0.18, 1.1),
             bladeMat,
           );
-          blade.position.set(side * 0.07, 0.09 - hip.position.y, 0);
+          blade.position.set(side * 0.07, 0.09 - kneeHeight, 0);
 
           const boot = new THREE.Mesh(
             new THREE.BoxGeometry(0.24, 0.32, 0.65),
             bootMat,
           );
-          boot.position.set(side * 0.07, 0.32 - hip.position.y, -0.05);
+          boot.position.set(side * 0.07, 0.32 - kneeHeight, -0.05);
           boot.castShadow = true;
 
-          const leg = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.14, 0.12, 0.95, 10),
+          const thigh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.13, 0.485, 10),
             pantsMat,
           );
-          leg.position.y = 0.9 - hip.position.y;
-          leg.castShadow = true;
-          hip.add(leg, boot, blade);
+          thigh.position.y = -0.2425;
+          thigh.castShadow = true;
+          hip.add(thigh);
+          const shin = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.13, 0.12, 0.485, 10),
+            pantsMat,
+          );
+          shin.position.y = -0.2325;
+          shin.castShadow = true;
+          knee.add(shin, boot, blade);
           return hip;
         });
 
@@ -1002,12 +1025,12 @@
         );
         torso.position.y = 1.85;
         torso.castShadow = true;
-        body.add(torso);
+        outfit.add(torso);
 
         const shoulders = [-1, 1].map(side => {
           const shoulder = new THREE.Group();
           shoulder.position.set(side * 0.39, 2.23, 0);
-          body.add(shoulder);
+          outfit.add(shoulder);
           const arm = new THREE.Mesh(
             new THREE.CylinderGeometry(0.1, 0.1, 0.85, 8),
             coatMat,
@@ -1026,7 +1049,7 @@
         );
         head.position.y = 2.72;
         head.castShadow = true;
-        body.add(head);
+        outfit.add(head);
 
         const hatMat = new THREE.MeshStandardMaterial({ color: palette.hat });
         const beanie = new THREE.Mesh(
@@ -1042,14 +1065,14 @@
           hatMat,
         );
         beanie.position.y = 2.75;
-        body.add(beanie);
+        outfit.add(beanie);
 
         const pomPom = new THREE.Mesh(
           new THREE.SphereGeometry(0.12, 10, 10),
           new THREE.MeshStandardMaterial({ color: 0xffffff }),
         );
         pomPom.position.set(0, 3.12, -0.05);
-        body.add(pomPom);
+        outfit.add(pomPom);
 
         const shadow = new THREE.Mesh(
           new THREE.CircleGeometry(0.85, 24),
@@ -1067,8 +1090,8 @@
         const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(.19,.48,.075), hatMat);
         scarfTail.position.set(-.15,2.17,-.33);
         scarfTail.rotation.z = -.18;
-        body.add(scarf,scarfTail);
-        return { group, body, shadow, palette, hips, shoulders, splitAmount: 0 };
+        outfit.add(scarf,scarfTail);
+        return { group, body, shadow, palette, flipPivot, chest, hips, knees, shoulders, splitAmount: 0, tuckAmount: 0, fallAmount: 0 };
       }
 
       function setSplitPose(rig, amount) {
@@ -1080,6 +1103,22 @@
         rig.hips[1].rotation.z = legAngle;
         rig.shoulders[0].rotation.z = -armAngle;
         rig.shoulders[1].rotation.z = armAngle;
+      }
+
+      function setBackflipPose(rig, pitch, tuck, fall = 0) {
+        if (rig.flipPivot.rotation.x === pitch && rig.tuckAmount === tuck && rig.fallAmount === fall) return;
+        rig.flipPivot.rotation.x = pitch;
+        const groundHeight = fall ? flipPivotHeight * Math.abs(Math.cos(pitch)) + 0.43 * Math.abs(Math.sin(pitch)) : flipPivotHeight;
+        rig.flipPivot.position.y = flipPivotHeight + fall * (groundHeight - flipPivotHeight);
+        if (rig.tuckAmount === tuck && rig.fallAmount === fall) return;
+        rig.tuckAmount = tuck;
+        rig.fallAmount = fall;
+        rig.chest.rotation.x = 0.65 * tuck;
+        for (let side = 0; side < 2; side++) {
+          rig.hips[side].rotation.x = -2.1 * tuck - 0.35 * fall;
+          rig.knees[side].rotation.x = 2.4 * tuck + 0.15 * fall;
+          rig.shoulders[side].rotation.x = -1.05 * tuck - 0.22 * fall;
+        }
       }
 
       let localRig = buildSkaterCharacter(0);
@@ -1124,6 +1163,7 @@
       const pendingRedClaims = new Set();
       const POINTS_PER_SPIN = 75;
       const SPLIT_POINTS = 75;
+      const BACKFLIP_POINTS = 75;
       const SPIN_SPLIT_COMBO_POINTS = 200;
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
@@ -1177,6 +1217,10 @@
         maxSpinAngle: 0,
         splitState: null,
         splitPose: 0,
+        flipState: null,
+        flipPitch: 0,
+        flipTuck: 0,
+        fall: 0,
         tilt: 0,
         isAirborne: false,
         isBraking: false,
@@ -1859,6 +1903,9 @@
         entry.isAirborne = data.isAirborne;
         const splitPose = data.isAirborne && Number.isFinite(data.splitPose) ? data.splitPose : 0;
         setSplitPose(entry.rig, Math.max(0, Math.min(1, splitPose)));
+        setBackflipPose(entry.rig, Number.isFinite(data.flipPitch) ? data.flipPitch : 0,
+          Number.isFinite(data.flipTuck) ? Math.max(0, Math.min(1, data.flipTuck)) : 0,
+          Number.isFinite(data.fall) ? Math.max(0, Math.min(1, data.fall)) : 0);
         entry.isBraking = data.isBraking;
       }
 
@@ -2038,6 +2085,16 @@
       const keys = {};
       const gravity = 34;
       const splitWindowSeconds = 0.15;
+      const fullFlip = 2 * Math.PI;
+      const flipLandingTolerance = Math.PI / 5;
+
+      function resetBackflip() {
+        skater.flipState = null;
+        skater.flipPitch = 0;
+        skater.flipTuck = 0;
+        skater.fall = 0;
+      }
+
       function startJump(source) {
         skater.isAirborne = true;
         const fromSnowbank = source === "snowbank";
@@ -2058,10 +2115,14 @@
           e.code === "Space" &&
           gameMode !== "race" &&
           gameState === "PLAYING" &&
-          !skater.isAirborne
+          !skater.isAirborne && skater.fall === 0
         ) {
           startJump("space");
           spawnIceParticles(skater.pos, 14, 0xffffff);
+        } else if (e.code === "KeyS" && !e.repeat && gameState === "PLAYING" &&
+                   gameMode === "crystal" && skater.isAirborne && skater.flipState === null) {
+          skater.flipState = "tucked";
+          trickFeedEl.textContent = "Release S when your blades come back under you.";
         } else if (e.code === "KeyE" && !e.repeat && gameState === "PLAYING" &&
                    skater.isAirborne && skater.splitState === "ready") {
           const atPeak = Math.abs(skater.vel.y) <= gravity * splitWindowSeconds;
@@ -2071,6 +2132,10 @@
       });
       window.addEventListener("keyup", (e) => {
         keys[e.code] = false;
+        if (e.code === "KeyS" && skater.flipState === "tucked") {
+          const upright = Math.abs(skater.flipPitch + fullFlip) <= flipLandingTolerance;
+          skater.flipState = upright ? "clean" : "missed";
+        }
       });
 
       /**
@@ -2172,6 +2237,8 @@
         skater.splitState = null;
         skater.splitPose = 0;
         setSplitPose(localRig, 0);
+        resetBackflip();
+        setBackflipPose(localRig, 0, 0, 0);
         skater.prevLeftUV = null;
         skater.prevRightUV = null;
         screenShake = 0;
@@ -2367,22 +2434,45 @@
         }
 
         if (screenShake > 0) screenShake *= 0.85;
+        if (skater.fall > 0) {
+          skater.fall = Math.max(0, skater.fall - dt / 0.65);
+          skater.flipPitch = -Math.PI / 2 * Math.min(1, skater.fall * 1.65);
+        }
 
         // Controls
-        const pushForward = !raceLocked && (keys["KeyW"] || keys["ArrowUp"]);
-        const pushBack = !raceLocked && (keys["KeyS"] || keys["ArrowDown"]);
-        const turnLeft = !raceLocked && (keys["KeyA"] || keys["ArrowLeft"]);
-        const turnRight = !raceLocked && (keys["KeyD"] || keys["ArrowRight"]);
+        const canSkate = !raceLocked && skater.fall === 0;
+        const pushForward = canSkate && (keys["KeyW"] || keys["ArrowUp"]);
+        const pushBack = canSkate && (keys["KeyS"] || keys["ArrowDown"]);
+        const turnLeft = canSkate && (keys["KeyA"] || keys["ArrowLeft"]);
+        const turnRight = canSkate && (keys["KeyD"] || keys["ArrowRight"]);
         skater.isBraking = keys["ShiftLeft"] || keys["ShiftRight"];
 
         const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
 
         if (skater.isAirborne) {
           const timeToLand = (skater.vel.y + Math.sqrt(skater.vel.y ** 2 + 2 * gravity * skater.pos.y)) / gravity;
+          const airDt = Math.min(dt, timeToLand);
+          if (skater.flipState === "tucked") {
+            const previousPitch = skater.flipPitch;
+            skater.flipPitch -= 10 * airDt;
+            skater.flipTuck = Math.min(1, skater.flipTuck + airDt * 12);
+            const windowStart = -fullFlip + flipLandingTolerance;
+            const windowEnd = -fullFlip - flipLandingTolerance;
+            if (previousPitch > windowStart && skater.flipPitch <= windowStart) {
+              trickFeedEl.textContent = "Blades down! Release S.";
+            } else if (previousPitch >= windowEnd && skater.flipPitch < windowEnd) {
+              trickFeedEl.textContent = "Over-rotated";
+            }
+          } else if (skater.flipState) {
+            skater.flipTuck = Math.max(0, skater.flipTuck - airDt * 12);
+            if (skater.flipState === "clean") {
+              skater.flipPitch += (-fullFlip - skater.flipPitch) * Math.min(1, airDt * 18);
+            }
+          }
           if (skater.splitState === "active") {
             skater.splitPose = Math.min(1, skater.splitPose + dt * 8, timeToLand * 6);
           }
-          skater.spinAngle += turnInput * 8 * Math.min(dt, timeToLand);
+          skater.spinAngle += turnInput * 8 * airDt;
           skater.minSpinAngle = Math.min(skater.minSpinAngle, skater.spinAngle);
           skater.maxSpinAngle = Math.max(skater.maxSpinAngle, skater.spinAngle);
         } else {
@@ -2444,15 +2534,28 @@
 
           const rotations = Math.floor((skater.maxSpinAngle - skater.minSpinAngle) / (2 * Math.PI));
           const split = skater.splitState === "active";
+          const backflip = skater.flipState === "clean";
+          const wipedOut = skater.flipState !== null && !backflip;
           skater.splitState = null;
           skater.splitPose = 0;
-          if (rotations || split) {
-            const singleTrickPoints = split ? SPLIT_POINTS : rotations * POINTS_PER_SPIN;
-            const pts = split && rotations > 0 ? SPIN_SPLIT_COMBO_POINTS : singleTrickPoints;
+          resetBackflip();
+          if (wipedOut) {
+            skater.fall = 1;
+            skater.flipPitch = -Math.PI / 2;
+            skater.vel.multiplyScalar(0.4);
+            trickFeedEl.textContent = "Backflip wipeout";
+            sound.playLand(false);
+            spawnIceParticles(skater.pos, 18, 0xe4f7ff);
+          } else if (rotations || split || backflip) {
+            const spinAndSplitPoints = split && rotations > 0
+              ? SPIN_SPLIT_COMBO_POINTS
+              : rotations * POINTS_PER_SPIN + (split ? SPLIT_POINTS : 0);
+            const pts = spinAndSplitPoints + (backflip ? BACKFLIP_POINTS : 0);
             score += pts;
             const tricks = [];
             if (rotations) tricks.push(rotations === 2 ? "720° double" : `${rotations * 360}° spin`);
             if (split) tricks.push("split jump");
+            if (backflip) tricks.push("backflip");
             const label = tricks.join(" + ");
             trickFeedEl.textContent = `Landed a ${label} for ${pts} points.`;
             spawn3DPopup(
@@ -2495,6 +2598,7 @@
         localRig.body.rotation.y = skater.spinAngle;
         localRig.body.rotation.z = skater.tilt;
         setSplitPose(localRig, skater.splitPose);
+        setBackflipPose(localRig, skater.flipPitch, skater.flipTuck, skater.fall);
 
         localRig.shadow.position.set(skater.pos.x, 0.03, skater.pos.z);
         localRig.shadow.scale.setScalar(Math.max(0.4, 1 - skater.pos.y / 14));
@@ -2598,7 +2702,13 @@
               tilt: skater.tilt,
               isAirborne: skater.isAirborne,
               isBraking: skater.isBraking,
-              ...(racing ? {raceId} : {score, splitPose: skater.splitPose}),
+              ...(racing ? {raceId} : {
+                score,
+                splitPose: skater.splitPose,
+                flipPitch: skater.flipPitch,
+                flipTuck: skater.flipTuck,
+                fall: skater.fall,
+              }),
             };
 
             if (isHost) {
@@ -2667,7 +2777,7 @@
           );
           const clearedSnowbank = obs.isSnowbank && skater.pos.y > 1.1;
 
-          if (dist < obs.radius + .7 && obs.isSnowbank && !skater.isAirborne && currentSpeed > 10) {
+          if (dist < obs.radius + .7 && obs.isSnowbank && !skater.isAirborne && skater.fall === 0 && currentSpeed > 10) {
             startJump("snowbank");
             trickFeedEl.textContent = "Tap E at the peak for a split jump.";
             spawnIceParticles(skater.pos, 10, 0xe4f7ff);
@@ -2776,7 +2886,10 @@
         }
       }
 
-      window.addEventListener("blur", () => { for (const key in keys) keys[key] = false; });
+      window.addEventListener("blur", () => {
+        for (const key in keys) keys[key] = false;
+        if (skater.flipState === "tucked") skater.flipState = "missed";
+      });
 
       // Initial Menu Camera View
       updateLiveLeaderboard();
