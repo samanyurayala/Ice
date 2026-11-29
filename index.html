@@ -632,8 +632,23 @@
               <p id="waiting-subtitle" class="party-mode-note"></p>
             </div>
             <section class="party-roster" aria-labelledby="player-count-label">
-              <h2 class="hud-label" id="player-count-label">Skaters · 1 of 8</h2>
+              <div class="party-roster-head">
+                <h2 class="hud-label" id="player-count-label">Skaters · 1 of 8</h2>
+                <span id="party-ready-count" role="status">0 ready</span>
+              </div>
               <ul class="roster-list" id="roster-list"></ul>
+              <button type="button" class="btn btn-secondary" id="party-ready" aria-pressed="false">Ready up</button>
+            </section>
+            <section class="party-chat" aria-labelledby="party-chat-title">
+              <h2 class="hud-label" id="party-chat-title">Party chat</h2>
+              <div id="party-chat-log" role="log" aria-labelledby="party-chat-title" aria-relevant="additions" tabindex="0">
+                <p class="chat-empty">No messages yet.</p>
+              </div>
+              <form id="party-chat-form">
+                <input class="text-input" id="party-chat-input" type="text" maxlength="200"
+                       aria-label="Chat message" placeholder="Message the party…" autocomplete="off" />
+                <button class="btn btn-secondary" id="party-chat-send" type="submit">Send</button>
+              </form>
             </section>
           </div>
           <p id="party-status" role="status"></p>
@@ -1367,6 +1382,7 @@
 
         let restoreFocus = start;
         const rows = [];
+        let readyCount = 0;
         for (const [id, player] of roomPlayers) {
           const row = document.createElement("li");
           row.className = "roster-item";
@@ -1380,6 +1396,12 @@
           name.textContent = player.name;
           identity.append(dot, name);
           row.append(identity);
+          const readyState = document.createElement("span");
+          readyState.className = "ready-state";
+          readyState.classList.toggle("is-ready", player.ready === true);
+          readyState.textContent = player.ready ? "Ready" : "Not ready";
+          if (player.ready) readyCount++;
+          row.append(readyState);
           if (player.isHost || id === myId) {
             const role = document.createElement("span");
             role.className = "roster-role";
@@ -1399,8 +1421,67 @@
           rows.push(row);
         }
         rosterEl.replaceChildren(...rows);
+        document.getElementById("party-ready-count").textContent = `${readyCount}/${roomPlayers.size} ready`;
+        const readyButton = document.getElementById("party-ready");
+        const ready = roomPlayers.get(myId)?.ready === true;
+        readyButton.setAttribute("aria-pressed", String(ready));
+        readyButton.textContent = ready ? "Mark not ready" : "Ready up";
         if (activeKickId) restoreFocus.focus();
       }
+
+      const chatInput = document.getElementById("party-chat-input");
+      const chatSend = document.getElementById("party-chat-send");
+      function clearPartyChatDraft() {
+        chatInput.value = "";
+        chatSend.disabled = true;
+      }
+
+      function renderPartyChat() {
+        const log = document.getElementById("party-chat-log");
+        if (!partyChatHistory.length) {
+          if (!log.querySelector(".chat-empty")) {
+            const empty = document.createElement("p");
+            empty.className = "chat-empty";
+            empty.textContent = "No messages yet.";
+            log.replaceChildren(empty);
+          }
+          return;
+        }
+        const followLatest = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+        log.querySelector(".chat-empty")?.remove();
+        while (log.firstElementChild && Number(log.firstElementChild.dataset.messageId) < partyChatHistory[0].id) {
+          log.firstElementChild.remove();
+        }
+        const lastId = Number(log.lastElementChild?.dataset.messageId || 0);
+        for (const message of partyChatHistory) {
+          if (message.id <= lastId) continue;
+          const row = document.createElement("p");
+          row.className = "chat-message";
+          row.dataset.messageId = message.id;
+          const author = document.createElement("span");
+          author.className = "chat-author";
+          author.style.setProperty("--skater-color", SKATER_PALETTE[message.colorIndex]?.css || "var(--ice)");
+          author.textContent = message.playerId === myId ? "You" : message.name;
+          const body = document.createElement("span");
+          body.className = "chat-text";
+          body.textContent = message.text;
+          row.append(author, " ", body);
+          log.append(row);
+        }
+        if (followLatest || partyChatHistory[partyChatHistory.length - 1].playerId === myId) log.scrollTop = log.scrollHeight;
+      }
+
+      document.getElementById("party-ready").addEventListener("click", () => {
+        setMyPartyReady(!roomPlayers.get(myId)?.ready);
+      });
+      chatInput.addEventListener("input", () => { chatSend.disabled = !chatInput.value.trim(); });
+      document.getElementById("party-chat-form").addEventListener("submit", event => {
+        event.preventDefault();
+        if (sendPartyChat(chatInput.value)) {
+          clearPartyChatDraft();
+          chatInput.focus();
+        }
+      });
 
       document.getElementById("party-mode-picker").addEventListener("change", event => {
         if (event.target.name === "party-mode") setPartyMode(event.target.value);
@@ -1428,7 +1509,7 @@
       /**
        * MULTIPLAYER NETWORKING (PeerJS Star Topology)
        */
-      const ROOM_PREFIX = "frost-glide-aurora-v4-";
+      const ROOM_PREFIX = "frost-glide-aurora-v5-";
 
       const inviteCode = new URLSearchParams(location.hash.slice(1)).get("rink")?.toUpperCase();
       if (/^[A-Z2-9]{4}$/.test(inviteCode || "")) {
@@ -1483,6 +1564,10 @@
       }
 
       let partyCode = "";
+      let readyRevision = 0;
+      const partyChatHistory = [];
+      const PARTY_CHAT_LIMIT = 50;
+      const PARTY_MESSAGE_LENGTH = 200;
 
       function clearRoundView() {
         cancelAnimationFrame(frameRequest);
@@ -1501,6 +1586,10 @@
         peer = null;
         hostConn = null;
         partyCode = "";
+        readyRevision = 0;
+        partyChatHistory.length = 0;
+        clearPartyChatDraft();
+        renderPartyChat();
         guestConns.clear();
         roomPlayers.clear();
         isMultiplayer = false;
@@ -1562,6 +1651,7 @@
         gameoverScreen.classList.add("hidden");
         waitingRoomScreen.classList.remove("hidden");
         renderWaitingRoomRoster();
+        renderPartyChat();
         document.getElementById("party-title").focus();
       }
 
@@ -1674,21 +1764,71 @@
       }
 
       function partySnapshot(type, notice) {
-        return { type, mode: gameMode, players: Array.from(roomPlayers.values()), notice };
+        return { type, mode: gameMode, readyRevision, roundId, players: Array.from(roomPlayers.values()), notice };
       }
 
-      function syncRosterToAll(notice) {
+      function syncRosterToAll(notice, joiningConnection) {
         renderWaitingRoomRoster();
         document.getElementById("party-status").textContent = notice;
-        broadcastFromHost(partySnapshot("ROSTER_UPDATE", notice));
+        const snapshot = partySnapshot("ROSTER_UPDATE", notice);
+        broadcastFromHost(snapshot, joiningConnection?.peer);
+        if (joiningConnection) joiningConnection.send({ ...snapshot, chatHistory: partyChatHistory.slice() });
+      }
+
+      function resetPartyReadiness() {
+        readyRevision++;
+        roomPlayers.forEach(player => { player.ready = false; });
+      }
+
+      function updatePartyReady(id, ready) {
+        const player = roomPlayers.get(id);
+        if (!player || typeof ready !== "boolean" || player.ready === ready) return;
+        player.ready = ready;
+        syncRosterToAll(ready ? `${player.name} is ready.` : `${player.name} is not ready.`);
+      }
+
+      function setMyPartyReady(ready) {
+        if (gameState !== "LOBBY" || typeof ready !== "boolean") return;
+        if (isHost) updatePartyReady(myId, ready);
+        else if (hostConn?.open) hostConn.send({ type: "SET_READY", ready, readyRevision });
+      }
+
+      function partyChatText(value) {
+        return typeof value === "string" ? value.trim().slice(0, PARTY_MESSAGE_LENGTH) : "";
+      }
+
+      function appendPartyMessage(message) {
+        if (message.id <= (partyChatHistory.at(-1)?.id ?? 0)) return;
+        partyChatHistory.push(message);
+        if (partyChatHistory.length > PARTY_CHAT_LIMIT) partyChatHistory.shift();
+        renderPartyChat();
+      }
+
+      function publishPartyChat(playerId, text) {
+        const player = roomPlayers.get(playerId);
+        if (!player || !text) return;
+        const id = (partyChatHistory.at(-1)?.id ?? 0) + 1;
+        const message = { id, playerId, name: player.name, colorIndex: player.colorIndex, text };
+        appendPartyMessage(message);
+        broadcastFromHost({ type: "CHAT_MESSAGE", message });
+      }
+
+      function sendPartyChat(value) {
+        const text = partyChatText(value);
+        if (!text || gameState !== "LOBBY" || !roomPlayers.has(myId)) return false;
+        if (isHost) publishPartyChat(myId, text);
+        else if (hostConn?.open) hostConn.send({ type: "SEND_CHAT", text, roundId });
+        else return false;
+        return true;
       }
 
       function setPartyMode(mode) {
         if (!isHost || gameState !== "LOBBY" || gameMode === mode ||
             (mode !== "race" && mode !== "crystal")) return;
         gameMode = mode;
+        resetPartyReadiness();
         previewArena(mode);
-        syncRosterToAll(mode === "race" ? "Track Race selected." : "Crystal Rush selected.");
+        syncRosterToAll(mode === "race" ? "Track Race selected. Ready up again." : "Crystal Rush selected. Ready up again.");
       }
 
       function removePartyMember(id, connection, notice) {
@@ -1750,14 +1890,19 @@
             const colorIndex = getNextAvailableColorIndex();
             admitted = true;
             guestConns.set(id, connection);
-            roomPlayers.set(id, {id, name, colorIndex, isHost:false, score:0});
-            syncRosterToAll(`${name} joined the party.`);
+            roomPlayers.set(id, {id, name, colorIndex, isHost:false, score:0, ready:false});
+            syncRosterToAll(`${name} joined the party.`, connection);
             return;
           }
           if (guestConns.get(id) !== connection) return;
           if (data.type === "LEAVE_PARTY") {
             release();
             connection.close();
+            return;
+          }
+          if (gameState === "LOBBY") {
+            if (data.type === "SET_READY" && data.readyRevision === readyRevision) updatePartyReady(id, data.ready);
+            if (data.type === "SEND_CHAT" && data.roundId === roundId) publishPartyChat(id, partyChatText(data.text));
             return;
           }
           if (gameState !== "PLAYING" || data.roundId !== roundId) return;
@@ -1795,7 +1940,7 @@
           isMultiplayer = true;
           gameMode = RaceUI.selectedMode();
           myId = id;
-          roomPlayers.set(id, {id, name:myName, colorIndex:0, isHost:true, score:0});
+          roomPlayers.set(id, {id, name:myName, colorIndex:0, isHost:true, score:0, ready:false});
           showWaitingRoom(code);
         });
         attempt.on("connection", connection => {
@@ -1860,11 +2005,16 @@
             }
             if (data.type === "ROSTER_UPDATE" || data.type === "INIT_MATCH" || data.type === "RETURN_TO_LOBBY") {
               if (!Array.isArray(data.players) || !data.players.some(p => p.id === myId)) return;
+              readyRevision = data.readyRevision;
+              roundId = data.roundId;
               const oldMode = gameMode;
               gameMode = data.mode === "race" ? "race" : "crystal";
               roomPlayers.clear();
               data.players.forEach(p => roomPlayers.set(p.id,p));
               myColorIndex = roomPlayers.get(myId).colorIndex;
+              if (!admitted && Array.isArray(data.chatHistory)) {
+                partyChatHistory.splice(0, partyChatHistory.length, ...data.chatHistory.slice(-PARTY_CHAT_LIMIT));
+              }
               if (!admitted || data.type === "RETURN_TO_LOBBY") {
                 admitted = true;
                 isMultiplayer = true;
@@ -1875,13 +2025,14 @@
               }
               document.getElementById("party-status").textContent = data.notice || "";
               if (data.type === "INIT_MATCH") {
-                roundId = data.roundId;
                 startMultiplayerMatch(data.obstacles, data.crystals, data.finaleCrystals);
               }
               return;
             }
             if (!admitted) return;
-            if (data.type === "PLAYER_LEFT") {
+            if (data.type === "CHAT_MESSAGE" && gameState === "LOBBY") {
+              appendPartyMessage(data.message);
+            } else if (data.type === "PLAYER_LEFT") {
               roomPlayers.delete(data.id);
               removeRemoteSkater(data.id);
               if (gameState === "PLAYING") updateLiveLeaderboard();
@@ -1916,6 +2067,7 @@
 
       function launchHostMatch() {
         if (!isHost || gameState !== "LOBBY") return;
+        resetPartyReadiness();
         roomPlayers.forEach((p) => {
           p.score = 0;
         });
@@ -1929,6 +2081,7 @@
         broadcastFromHost({
           type: "INIT_MATCH",
           mode: gameMode,
+          readyRevision,
           roundId,
           obstacles: obstacleData,
           crystals: crystalData,
@@ -2208,6 +2361,7 @@
       }
 
       window.addEventListener("keydown", (e) => {
+        if (gameState !== "PLAYING") return;
         keys[e.code] = true;
         if (
           e.code === "Space" &&
