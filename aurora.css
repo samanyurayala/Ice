@@ -291,7 +291,22 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 .lb-row { font: 600 .91rem/1.3 var(--interface); }
 .lb-row > :last-child, .final-row > :last-child { font-family: var(--digits); }
 .lb-row.me { color: var(--ice); }
-#trick-feed-container { max-width: 40vw; }
+#trick-feed-container { width: min(22rem, 40vw); max-width: 40vw; }
+.trick-feed-heading { position: relative; }
+.trick-feed-heading:has(#duck-balance:not([hidden])) > span { visibility: hidden; }
+#duck-balance:not([hidden]) {
+  position: absolute; inset: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: .45rem; color: var(--snow); letter-spacing: 0;
+}
+.balance-track { position: relative; height: 8px; background: #425964; }
+.balance-track::before {
+  content: ""; position: absolute; inset: 0 35%; background: #2d7063; border-inline: 2px dashed var(--ice);
+}
+#duck-balance.ready .balance-track::before { background: #46947c; border-inline-style: solid; }
+.balance-marker {
+  position: absolute; left: 50%; top: 50%; width: 5px; height: 14px; transform: translate(-50%, -50%);
+  background: var(--snow); outline: 1px solid var(--ink);
+}
 #trick-feed { color: #ffe1ae; height: auto; min-height: 1em; font: 600 .91rem/1.35 var(--interface); }
 #rush-label { margin-top: 5px; color: #ffd3c9; font: 700 .93rem/1.2 var(--display); letter-spacing: .045em; white-space: pre-line; }
 #controls-hint {
@@ -322,7 +337,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
   .party-teamsheet { padding: 10px 14px; }
   .party-mode-choice { padding: 6px 8px; }
 }
+@media (min-width: 851px) {
+  #game-container:not([data-play-mode="race"]) #controls-hint { max-width: calc(100% - 300px); }
+}
 @media (max-width: 850px) {
+  #game-container:not([data-play-mode="race"]) #controls-hint { bottom: 66px; max-width: calc(100% - 24px); }
   #waiting-room-screen .party-board { width: min(560px, 100%); }
   .party-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 8px 12px 0; }
   .party-views button { min-height: 32px; font-size: 1rem; text-transform: uppercase; }
@@ -404,7 +423,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
   #game-container:has(#gameover-screen:not(.hidden)) #sound-toggle { bottom: 5px; }
   #hud { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
   #leaderboard-box { grid-area: 1 / 1 / 3; max-width: none; }
-  #trick-feed-container { grid-area: 2 / 2; max-width: none; }
+  #trick-feed-container { grid-area: 2 / 2; width: auto; max-width: none; }
   .crystal-clock-column { grid-area: 1 / 2; }
   .lb-row { gap: 4px; }
   .lb-name { gap: 4px; }
