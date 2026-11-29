@@ -1,0 +1,29 @@
+:root{--mint:#acfbdd;--ink:#12232d;--muted:#c5d8dc}
+body{font-family:"Segoe UI",system-ui,sans-serif}
+#game-container{height:100dvh}
+#game-container>canvas{display:block}
+.overlay-screen{background:linear-gradient(100deg,#101b30ed 0%,#152539d4 30%,#16233444 61%,transparent 86%);backdrop-filter:none;align-items:flex-start;text-align:left;padding:clamp(26px,6vw,110px);overflow:auto}
+.overlay-screen h1{background:none;-webkit-text-fill-color:currentColor;filter:none;font:italic 800 clamp(3rem,6.5vw,6.6rem)/.94 "Segoe UI",sans-serif;letter-spacing:-.065em;text-transform:none;margin:10px 0 13px;color:#f4faf9}
+.subtitle{max-width:360px;color:#dbe5e8;font-size:1rem;line-height:1.5;margin-bottom:21px}
+.lobby-panel{background:#122332e8;border:1px solid #73929b77;border-radius:14px;gap:12px;padding:21px 24px;width:350px;max-width:100%;box-shadow:0 14px 44px #0e172431}
+.hud-label{color:#b1d8d7;font:700 .69rem/1.3 Consolas,monospace;letter-spacing:.13em}
+.btn,.btn-secondary,.btn-success{background:var(--mint);border-radius:7px;color:var(--ink);text-transform:none;font:700 .95rem "Segoe UI",sans-serif;letter-spacing:0;box-shadow:none;padding:11px 16px}
+.btn-secondary,#join-btn{background:#304751;color:#edf8f5;border:1px solid #6c898a}
+.btn:hover:not(:disabled),.btn-secondary:hover:not(:disabled){transform:none;box-shadow:none;background:#d3ffeb;color:#142c30}
+.text-input{font:600 1rem "Segoe UI",sans-serif;padding:10px 12px;border:1px solid #68818b;background:#102331;border-radius:6px}
+.text-input:focus{border-color:var(--mint)}.text-input::placeholder{color:#a7bbbf}
+button:focus-visible,input:focus-visible{outline:3px solid #ffd28a;outline-offset:3px}
+.divider{color:#b6cbcc;font:600 .76rem "Segoe UI",sans-serif;text-transform:none;letter-spacing:.025em}
+#lobby-status:empty{display:none}
+#start-screen::after{content:"Aurora Basin";position:absolute;right:4.4vw;bottom:5vh;color:#f2f4f4;font:italic 500 clamp(1.3rem,2.4vw,2.4rem) Georgia,serif;text-shadow:0 2px 9px #142231}
+.location{display:flex;align-items:center;gap:10px;font:700 .75rem Consolas,monospace;letter-spacing:.19em;text-transform:uppercase;color:#b9f5de}
+.location svg{width:34px;height:27px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+#game-container:has(.overlay-screen:not(.hidden)) :is(#hud,#controls-hint){display:none}
+.hud-box,#controls-hint,#sound-toggle{background:#142935ed;border:1px solid #81a1a375;box-shadow:0 5px 18px #10243133;backdrop-filter:none;border-radius:9px}
+#controls-hint{font-size:.77rem}.hud-value{color:#e3fff3;text-shadow:none}#trick-feed{color:#ffe2ac;height:auto;min-height:1em}
+#sound-toggle{z-index:21;bottom:18px;right:18px;color:#ddf3ec}#game-container:has(#start-screen:not(.hidden)) #sound-toggle{top:18px;bottom:auto}
+#waiting-room-screen h1,#gameover-screen h1{font-size:clamp(2.2rem,5vw,4.4rem)}
+#waiting-room-screen .lobby-panel{text-align:center}
+#gameover-screen .final-leaderboard{max-width:min(96vw,440px)}
+@media(max-height:690px){.overlay-screen{justify-content:flex-start;padding-top:22px;padding-bottom:18px}.lobby-panel{padding:14px 18px;gap:7px}.overlay-screen h1{font-size:3.15rem}.subtitle{margin-bottom:10px}}
+@media(max-width:620px){.overlay-screen{padding:24px;align-items:center;text-align:center;background:#132538c2}#start-screen::after{display:none}#hud{padding:9px;gap:5px}.hud-box{padding:8px}#leaderboard-box{min-width:0}#controls-hint{max-width:94%;white-space:normal}#sound-toggle{right:8px}}
