@@ -74,6 +74,45 @@ function createRaceCourse(scene) {
       {name:'Lodge Bend',start:curveStarts[9]}, {name:'Home Straight',start:curveStarts[12]},
     ],
   };
+  function generateObstacles() {
+    const obstacleTypes = [
+      ...Array(15).fill(false),
+      ...Array(10).fill(true),
+    ];
+    for (let i = obstacleTypes.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [obstacleTypes[i], obstacleTypes[j]] = [obstacleTypes[j], obstacleTypes[i]];
+    }
+    const sectorCount = 35;
+    const shuffledSectors = Array.from({length:sectorCount}, (_, i) => i);
+    for (let i = shuffledSectors.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledSectors[i], shuffledSectors[j]] = [shuffledSectors[j], shuffledSectors[i]];
+    }
+    const edgeSectors = new Set(shuffledSectors.slice(0, 10));
+
+    let edgeIndex = 0;
+    let laneIndex = 0;
+    const obstacles = [];
+    for (let sector = 0; sector < sectorCount; sector++) {
+      const jitter = .35 + Math.random() * .30;
+      const distance = (sector + jitter) * length / sectorCount;
+      let offset;
+      let isSnowbank;
+      if (edgeSectors.has(sector)) {
+        const side = edgeIndex % 2 ? 1 : -1;
+        offset = side * (5.4 + Math.random() * .55);
+        isSnowbank = false;
+        edgeIndex++;
+      } else {
+        offset = Math.random() * 4.6 - 2.3;
+        isSnowbank = obstacleTypes[laneIndex++];
+      }
+      const {x, z} = section(distance, offset);
+      obstacles.push({x, z, isSnowbank, rot:Math.random() * Math.PI});
+    }
+    return obstacles;
+  }
 
   function spawn(index) {
     const offset=halfWidth*(2*((index%8)+.5)/8-1);
@@ -122,5 +161,5 @@ function createRaceCourse(scene) {
     if (visible && !art) art=buildRaceArt(scene,route);
     if (art) art.visible=visible;
   }
-  return {route, spawn, constrain, createRunner, advance, totalLaps, show};
+  return {route, generateObstacles, spawn, constrain, createRunner, advance, totalLaps, show};
 }

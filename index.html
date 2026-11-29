@@ -2448,7 +2448,13 @@
       }
 
       function generateRoundLayout(playerCount) {
-        const obstacles = gameMode === "race" ? [] : generateObstacleData(16);
+        let obstacles;
+        if (gameMode === "race") {
+          showCourse(true);
+          obstacles = raceCourse.generateObstacles();
+        } else {
+          obstacles = generateObstacleData(16);
+        }
         if (gameMode === "tricks" && !obstacles.some(obstacle => obstacle.isSnowbank)) {
           obstacles[0].isSnowbank = true;
         }
@@ -3268,14 +3274,16 @@
             screenShake = 0.6;
             sound.playLand(false);
             spawnIceParticles(skater.pos, 16, 0xff4d6d);
-            spawn3DPopup(
-              skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
-              `-${penalty}`,
-              "#ff4d6d",
-            );
-            trickFeedEl.textContent = obs.isSnowbank
-              ? "Caught a snowbank. −75"
-              : "Hit a rock. −150";
+            if (gameMode !== "race") {
+              spawn3DPopup(
+                skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
+                `-${penalty}`,
+                "#ff4d6d",
+              );
+              trickFeedEl.textContent = obs.isSnowbank
+                ? "Caught a snowbank. −75"
+                : "Hit a rock. −150";
+            }
           }
         }
 
