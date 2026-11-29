@@ -410,3 +410,40 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
   .lb-name { gap: 4px; }
   .lb-name > :last-child { overflow: hidden; text-overflow: ellipsis; }
 }
+#pause-toggle {
+  position: absolute;
+  left: 24px;
+  bottom: 20px;
+  z-index: 30;
+}
+.pause-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(6, 18, 30, .62);
+  backdrop-filter: blur(3px);
+  text-align: center;
+}
+.pause-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  width: min(400px, 100%);
+  min-width: 0;
+  padding: clamp(20px, 5vw, 36px);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-top: 2px solid var(--ice);
+}
+.pause-panel h1 {
+  margin: 0 0 8px;
+  font-size: clamp(1.75rem, 9vw, 4.5rem);
+  letter-spacing: .04em;
+}
+.pause-panel button { width: 100%; min-width: 0; white-space: normal; }
+@media (max-width: 600px) {
+  #pause-toggle { left: 10px; bottom: 10px; }
+}

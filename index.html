@@ -552,6 +552,15 @@
       </div>
 
       <button id="sound-toggle">Sound on</button>
+      <button type="button" id="pause-toggle" class="btn btn-secondary" aria-controls="pause-screen" aria-expanded="false" hidden>Pause</button>
+
+      <section id="pause-screen" class="pause-screen hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="pause-panel">
+          <h1 id="pause-title">Paused</h1>
+          <button type="button" class="btn" id="resume-btn">Return to game</button>
+          <button type="button" class="btn btn-secondary" id="pause-menu-btn">Back to main menu</button>
+        </div>
+      </section>
 
       <!-- Main Title & Entry Screen -->
       <div id="start-screen" class="overlay-screen">
@@ -1329,7 +1338,54 @@
       const gameoverScreen = document.getElementById("gameover-screen");
       const finalLeaderboardEl = document.getElementById("final-leaderboard");
       const soundToggleBtn = document.getElementById("sound-toggle");
+      const pauseToggleBtn = document.getElementById("pause-toggle");
+      const pauseScreen = document.getElementById("pause-screen");
+      const resumeBtn = document.getElementById("resume-btn");
       const lobbyStatus = document.getElementById("lobby-status");
+      let pauseMenuOpen = false;
+      let pauseStartedAt = 0;
+
+      function hidePauseMenu() {
+        pauseMenuOpen = false;
+        pauseScreen.classList.add("hidden");
+        pauseToggleBtn.setAttribute("aria-expanded", "false");
+        pauseToggleBtn.hidden = true;
+      }
+
+      function openPauseMenu() {
+        if (gameState !== "PLAYING" || pauseMenuOpen) return;
+        pauseMenuOpen = true;
+        pauseStartedAt = performance.now();
+        for (const key in keys) keys[key] = false;
+        if (skater.flipState === "tucked") skater.flipState = "missed";
+        if (!isMultiplayer) {
+          gameState = "PAUSED";
+          cancelAnimationFrame(frameRequest);
+          frameRequest = 0;
+          sound.updateScrape(0, false, false);
+        }
+        pauseScreen.classList.remove("hidden");
+        pauseToggleBtn.hidden = true;
+        pauseToggleBtn.setAttribute("aria-expanded", "true");
+        resumeBtn.focus();
+      }
+
+      function resumeGame() {
+        if (!pauseMenuOpen) return;
+        if (!isMultiplayer) {
+          const pausedFor = performance.now() - pauseStartedAt;
+          roundDeadline += pausedFor;
+          if (gameMode === "race") raceStartAt += pausedFor;
+          gameState = "PLAYING";
+          lastTime = performance.now();
+          frameRequest = requestAnimationFrame(animate);
+        }
+        pauseMenuOpen = false;
+        pauseScreen.classList.add("hidden");
+        pauseToggleBtn.hidden = false;
+        pauseToggleBtn.setAttribute("aria-expanded", "false");
+        pauseToggleBtn.focus();
+      }
 
       soundToggleBtn.addEventListener("click", () => {
         sound.enabled = !sound.enabled;
@@ -1703,6 +1759,7 @@
       }
 
       function returnToMenu(message, finishSending = false) {
+        hidePauseMenu();
         clearTimeout(connectionTimer);
         clearTimeout(reconnectTimer);
         document.getElementById("room-service-status").textContent = "";
@@ -2565,7 +2622,13 @@
       }
 
       window.addEventListener("keydown", (e) => {
-        if (gameState !== "PLAYING") return;
+        if (e.code === "Escape" && !e.repeat && (gameState === "PLAYING" || gameState === "PAUSED")) {
+          e.preventDefault();
+          if (pauseMenuOpen) resumeGame();
+          else openPauseMenu();
+          return;
+        }
+        if (gameState !== "PLAYING" || pauseMenuOpen) return;
         keys[e.code] = true;
         if (
           e.code === "Space" &&
@@ -2588,6 +2651,7 @@
       });
       window.addEventListener("keyup", (e) => {
         keys[e.code] = false;
+        if (pauseMenuOpen) return;
         if (e.code === "KeyS" && skater.flipState === "tucked") {
           const upright = Math.abs(skater.flipPitch + fullFlip) <= flipLandingTolerance;
           skater.flipState = upright ? "clean" : "missed";
@@ -2649,6 +2713,7 @@
        * MATCH START / END FLOW
        */
       function resetCommonMatchState(obstacleData, crystalData, reds) {
+        hidePauseMenu();
         sound.init();
         cancelAnimationFrame(frameRequest);
         const racing = gameMode === "race";
@@ -2713,7 +2778,7 @@
         startScreen.classList.add("hidden");
         waitingRoomScreen.classList.add("hidden");
         gameoverScreen.classList.add("hidden");
-
+        pauseToggleBtn.hidden = false;
         updateLiveLeaderboard();
         gameState = "PLAYING";
         lastTime = performance.now();
@@ -2769,6 +2834,7 @@
 
       function endGame() {
         gameState = "GAMEOVER";
+        hidePauseMenu();
         document.getElementById("results-menu").textContent = isMultiplayer
           ? (isHost ? "Close party" : "Leave party")
           : "Back to menu";
@@ -2881,6 +2947,9 @@
       }
       document.getElementById("race-leave").addEventListener("click", leaveRink);
       document.getElementById("results-menu").addEventListener("click", leaveRink);
+      pauseToggleBtn.addEventListener("click", openPauseMenu);
+      resumeBtn.addEventListener("click", resumeGame);
+      document.getElementById("pause-menu-btn").addEventListener("click", leaveRink);
 
       /**
        * PHYSICS & NETWORK SYNC UPDATE
