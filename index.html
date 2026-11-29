@@ -1164,7 +1164,7 @@
       const POINTS_PER_SPIN = 75;
       const SPLIT_POINTS = 75;
       const BACKFLIP_POINTS = 100;
-      const SPIN_SPLIT_COMBO_POINTS = 200;
+      const COMBO_BONUS_BY_TRICK_COUNT = [0, 0, 50, 100];
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
       const FINALE_CRYSTAL_MULTIPLIER = 1.5;
@@ -2547,17 +2547,18 @@
             sound.playLand(false);
             spawnIceParticles(skater.pos, 18, 0xe4f7ff);
           } else if (rotations || split || backflip) {
-            const spinAndSplitPoints = split && rotations > 0
-              ? SPIN_SPLIT_COMBO_POINTS
-              : rotations * POINTS_PER_SPIN + (split ? SPLIT_POINTS : 0);
-            const pts = spinAndSplitPoints + (backflip ? BACKFLIP_POINTS : 0);
-            score += pts;
             const tricks = [];
             if (rotations) tricks.push(rotations === 2 ? "720° double" : `${rotations * 360}° spin`);
             if (split) tricks.push("split jump");
             if (backflip) tricks.push("backflip");
+            const basePoints = rotations * POINTS_PER_SPIN + (split ? SPLIT_POINTS : 0) + (backflip ? BACKFLIP_POINTS : 0);
+            const comboBonus = COMBO_BONUS_BY_TRICK_COUNT[tricks.length];
+            const pts = basePoints + comboBonus;
+            score += pts;
             const label = tricks.join(" + ");
-            trickFeedEl.textContent = `Landed a ${label} for ${pts} points.`;
+            trickFeedEl.textContent = comboBonus
+              ? `${label} · ${basePoints} + ${comboBonus} combo = ${pts}`
+              : `Landed a ${label} for ${pts} points.`;
             spawn3DPopup(
               skater.pos.clone().add(new THREE.Vector3(0, 3.5, 0)),
               `+${pts} · ${label}`,
