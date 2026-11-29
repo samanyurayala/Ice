@@ -2148,11 +2148,12 @@
           skater.vel.z *= scale;
         }
 
-        if (skater.isAirborne) {
-          skater.vel.y -= 34 * dt;
-        }
-
         skater.pos.addScaledVector(skater.vel, dt);
+        if (skater.isAirborne) {
+          const gravity = 34;
+          skater.pos.y -= 0.5 * gravity * dt * dt;
+          skater.vel.y -= gravity * dt;
+        }
 
         // Landing Check
         if (skater.pos.y <= 0 && skater.isAirborne) {
