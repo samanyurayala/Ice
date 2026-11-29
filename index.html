@@ -564,13 +564,18 @@
       <div id="waiting-room-screen" class="overlay-screen hidden">
         <h1>Rink lobby</h1>
         <p class="subtitle" id="waiting-subtitle">
-          Send the rink code to your friends before the round starts.
+          Share the invite link so everyone opens the same rink.
         </p>
 
         <div class="lobby-panel">
           <div>
             <div class="hud-label">Rink code</div>
             <div class="room-code-badge" id="room-code-display">----</div>
+          </div>
+          <div class="invite-controls">
+            <button id="copy-invite" class="btn btn-secondary">Copy invite link</button>
+            <input id="manual-invite" class="text-input" aria-label="Rink invite link" readonly hidden />
+            <span id="invite-feedback" role="status"></span>
           </div>
 
           <div class="hud-label" id="player-count-label">
@@ -1244,6 +1249,32 @@
        */
       const ROOM_PREFIX = "frost-glide-aurora-v1-";
 
+      const inviteCode = new URLSearchParams(location.hash.slice(1)).get("rink")?.toUpperCase();
+      if (/^[A-Z2-9]{4}$/.test(inviteCode || "")) {
+        document.getElementById("room-input").value = inviteCode;
+        lobbyStatus.textContent = `Invited to rink ${inviteCode}. Choose Join rink to skate.`;
+      }
+      document.getElementById("room-input").addEventListener("keydown", event => {
+        if (event.key === "Enter") document.getElementById("join-btn").click();
+      });
+
+      document.getElementById("copy-invite").addEventListener("click", async () => {
+        const url = new URL(location.href);
+        url.hash = new URLSearchParams({ rink: document.getElementById("room-code-display").textContent });
+        const feedback = document.getElementById("invite-feedback");
+        const fallback = document.getElementById("manual-invite");
+        try {
+          await navigator.clipboard.writeText(url.href);
+          fallback.hidden = true;
+          feedback.textContent = "Invite link copied.";
+        } catch {
+          fallback.value = url.href;
+          fallback.hidden = false;
+          fallback.select();
+          feedback.textContent = "Copy the selected link and send it to your friends.";
+        }
+      });
+
       function generateRoomCode() {
         const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         let code = "";
@@ -1261,204 +1292,230 @@
         localStorage.setItem("frostGlideName", myName);
       }
 
+      const CONNECTION_TIMEOUT = 18000;
+      let connectionTimer = 0;
+
+      function lockMenu(locked) {
+        for (const id of ["solo-btn", "host-btn", "join-btn"]) {
+          document.getElementById(id).disabled = locked;
+        }
+      }
+
+      function returnToMenu(message) {
+        clearTimeout(connectionTimer);
+        const oldPeer = peer;
+        peer = null;
+        hostConn = null;
+        guestConns.clear();
+        roomPlayers.clear();
+        clearAllRemoteSkaters();
+        isMultiplayer = false;
+        isHost = false;
+        gameState = "MENU";
+        myId = "local";
+        myColorIndex = 0;
+        if (oldPeer && !oldPeer.destroyed) oldPeer.destroy();
+        sound.updateScrape(0, false, false);
+        waitingRoomScreen.classList.add("hidden");
+        gameoverScreen.classList.add("hidden");
+        startScreen.classList.remove("hidden");
+        lobbyStatus.textContent = message;
+        lockMenu(false);
+      }
+
+      function openPeer(id, status, timeoutMessage) {
+        returnToMenu(status);
+        sanitizeName();
+        if (typeof Peer !== "function") {
+          lobbyStatus.textContent = "Multiplayer could not load. Reload the page and check your connection.";
+          return null;
+        }
+        try {
+          const attempt = new Peer(id);
+          peer = attempt;
+          lockMenu(true);
+          connectionTimer = setTimeout(() => {
+            if (peer === attempt) returnToMenu(timeoutMessage);
+          }, CONNECTION_TIMEOUT);
+          attempt.on("close", () => {
+            if (peer === attempt) returnToMenu("The rink connection closed. Host again or reconnect with the room code.");
+          });
+          return attempt;
+        } catch {
+          returnToMenu("Multiplayer could not start in this browser. Try another desktop browser.");
+          return null;
+        }
+      }
+
+      function showWaitingRoom(code) {
+        clearTimeout(connectionTimer);
+        document.getElementById("manual-invite").hidden = true;
+        document.getElementById("invite-feedback").textContent = "";
+        document.getElementById("room-code-display").textContent = code;
+        document.getElementById("host-start-match-btn").classList.toggle("hidden", !isHost);
+        document.getElementById("guest-wait-msg").classList.toggle("hidden", isHost);
+        lobbyStatus.textContent = "";
+        startScreen.classList.add("hidden");
+        waitingRoomScreen.classList.remove("hidden");
+        renderWaitingRoomRoster();
+      }
+
       function broadcastFromHost(msg, excludePeerId = null) {
-        guestConns.forEach((connection, peerId) => {
-          if (peerId !== excludePeerId && connection.open) {
-            connection.send(msg);
-          }
+        guestConns.forEach((connection, id) => {
+          if (id !== excludePeerId && connection.open && roomPlayers.has(id)) connection.send(msg);
         });
       }
 
       function getNextAvailableColorIndex() {
-        const used = new Set();
-        roomPlayers.forEach((p) => used.add(p.colorIndex));
-        for (let i = 0; i < MAX_PLAYERS; i++) {
-          if (!used.has(i)) return i;
-        }
-        return roomPlayers.size % MAX_PLAYERS;
+        const used = new Set(Array.from(roomPlayers.values(), p => p.colorIndex));
+        for (let i = 0; i < MAX_PLAYERS; i++) if (!used.has(i)) return i;
+        return 0;
       }
 
       function syncRosterToAll() {
-        const list = Array.from(roomPlayers.values());
         renderWaitingRoomRoster();
-        broadcastFromHost({ type: "ROSTER_UPDATE", players: list });
+        broadcastFromHost({ type: "ROSTER_UPDATE", players: Array.from(roomPlayers.values()) });
       }
 
-      // HOST CREATES ROOM
+      function receiveGuest(attempt, connection) {
+        const id = connection.peer;
+        let finished = false;
+        const handshakeTimer = setTimeout(() => {
+          if (guestConns.get(id) !== connection) connection.close();
+        }, CONNECTION_TIMEOUT);
+        function release() {
+          clearTimeout(handshakeTimer);
+          finished = true;
+          if (peer !== attempt || guestConns.get(id) !== connection) return;
+          guestConns.delete(id);
+          roomPlayers.delete(id);
+          removeRemoteSkater(id);
+          if (gameState === "PLAYING") {
+            broadcastFromHost({ type: "PLAYER_LEFT", id });
+            updateLiveLeaderboard();
+          } else syncRosterToAll();
+        }
+        connection.on("close", release);
+        connection.on("error", () => { release(); connection.close(); });
+        connection.on("data", data => {
+          if (finished || peer !== attempt || !data) return;
+          if (data.type === "JOIN_REQUEST") {
+            if (guestConns.get(id) === connection) return;
+            clearTimeout(handshakeTimer);
+            if (gameState === "PLAYING" || roomPlayers.size >= MAX_PLAYERS || guestConns.has(id)) {
+              finished = true;
+              connection.send({ type: gameState === "PLAYING" ? "ROUND_RUNNING" : "ROOM_FULL" });
+              setTimeout(() => connection.close(), 250);
+              return;
+            }
+            const name = String(data.name || "Skater").trim().slice(0,14) || "Skater";
+            const colorIndex = getNextAvailableColorIndex();
+            guestConns.set(id, connection);
+            roomPlayers.set(id, {id, name, colorIndex, isHost:false, score:0});
+            syncRosterToAll();
+            return;
+          }
+          if (gameState !== "PLAYING" || guestConns.get(id) !== connection) return;
+          if (data.type === "PLAYER_STATE") {
+            roomPlayers.get(id).score = data.score;
+            applyRemotePlayerState(id, data);
+            broadcastFromHost({...data, id}, id);
+          } else if (data.type === "RED_CLAIM") {
+            acceptRedClaim(data.id, id);
+          } else if (data.type === "CRYSTAL_TAKEN") {
+            removeCrystalById(data.id);
+            if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
+            broadcastFromHost(data, id);
+          } else if (data.type === "PLAYER_COLLISION") {
+            broadcastFromHost(data, id);
+          }
+        });
+      }
+
       document.getElementById("host-btn").addEventListener("click", () => {
-        sanitizeName();
-        if (peer) peer.destroy();
-
         const code = generateRoomCode();
-        document.getElementById("host-btn").disabled = true;
-        document.getElementById("join-btn").disabled = true;
-        lobbyStatus.textContent = "Opening your rink…";
-
-        peer = new Peer(ROOM_PREFIX + code);
-
-        peer.on("open", (id) => {
+        const attempt = openPeer(ROOM_PREFIX + code, "Opening your rink…",
+          "The room service did not answer. Check your connection and try hosting again.");
+        if (!attempt) return;
+        attempt.on("open", id => {
+          if (peer !== attempt || isHost) return;
           isHost = true;
           isMultiplayer = true;
           myId = id;
-          myColorIndex = 0;
-
-          roomPlayers.clear();
-          roomPlayers.set(myId, {
-            id: myId,
-            name: myName,
-            colorIndex: myColorIndex,
-            isHost: true,
-            score: 0,
-          });
-
-          startScreen.classList.add("hidden");
-          waitingRoomScreen.classList.remove("hidden");
-          document.getElementById("room-code-display").textContent = code;
-          document
-            .getElementById("host-start-match-btn")
-            .classList.remove("hidden");
-          document.getElementById("guest-wait-msg").classList.add("hidden");
-          renderWaitingRoomRoster();
+          roomPlayers.set(id, {id, name:myName, colorIndex:0, isHost:true, score:0});
+          showWaitingRoom(code);
         });
-
-        peer.on("connection", (connection) => {
-          if (guestConns.size >= MAX_PLAYERS - 1 || gameState !== "MENU") {
-            connection.on("open", () => {
-              connection.send({ type: gameState === "MENU" ? "ROOM_FULL" : "ROUND_RUNNING" });
-              setTimeout(() => connection.close(), 200);
-            });
-            return;
-          }
-
-          guestConns.set(connection.peer, connection);
-
-          connection.on("data", (data) => {
-            if (data.type === "JOIN_REQUEST") {
-              const assignedColor = getNextAvailableColorIndex();
-              const cleanGuestName =
-                (data.name || "Skater").trim().slice(0, 14) || "Skater";
-
-              roomPlayers.set(connection.peer, {
-                id: connection.peer,
-                name: cleanGuestName,
-                colorIndex: assignedColor,
-                isHost: false,
-                score: 0,
-              });
-
-              syncRosterToAll();
-            } else if (data.type === "PLAYER_STATE") {
-              const p = roomPlayers.get(connection.peer);
-              if (p) p.score = data.score;
-              applyRemotePlayerState(connection.peer, data);
-              broadcastFromHost(
-                { ...data, id: connection.peer },
-                connection.peer,
-              );
-            } else if (data.type === "RED_CLAIM") {
-              acceptRedClaim(data.id, connection.peer);
-            } else if (data.type === "CRYSTAL_TAKEN") {
-              removeCrystalById(data.id);
-              if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
-              broadcastFromHost(data, connection.peer);
-            } else if (data.type === "PLAYER_COLLISION") {
-              broadcastFromHost(data, connection.peer);
-            }
-          });
-
-          connection.on("close", () => {
-            guestConns.delete(connection.peer);
-            roomPlayers.delete(connection.peer);
-            removeRemoteSkater(connection.peer);
-            if (gameState === "MENU") {
-              syncRosterToAll();
-            } else {
-              broadcastFromHost({ type: "PLAYER_LEFT", id: connection.peer });
-              updateLiveLeaderboard();
-            }
-          });
+        attempt.on("connection", connection => {
+          if (peer === attempt) receiveGuest(attempt, connection);
+          else connection.close();
         });
-
-        peer.on("error", (err) => {
-          lobbyStatus.textContent = `The rink couldn’t open (${err.type}). Try hosting again.`;
-          document.getElementById("host-btn").disabled = false;
-          document.getElementById("join-btn").disabled = false;
+        attempt.on("error", error => {
+          if (peer !== attempt) return;
+          if (isHost && (error.type === "webrtc" || error.type === "peer-unavailable")) return;
+          returnToMenu(error.type === "unavailable-id"
+            ? "That room code was already in use. Host again for a new code."
+            : "The room service is unavailable. Check your connection and try hosting again.");
         });
       });
 
-      // GUEST JOINS ROOM
       document.getElementById("join-btn").addEventListener("click", () => {
-        sanitizeName();
-        const code = document
-          .getElementById("room-input")
-          .value.trim()
-          .toUpperCase();
-        if (code.length !== 4) {
+        const code = document.getElementById("room-input").value.trim().toUpperCase();
+        if (!/^[A-Z2-9]{4}$/.test(code)) {
           lobbyStatus.textContent = "Enter the four-character code from your host.";
           return;
         }
-
-        if (peer) peer.destroy();
-        document.getElementById("host-btn").disabled = true;
-        document.getElementById("join-btn").disabled = true;
-        lobbyStatus.textContent = `Joining rink ${code}…`;
-
-        peer = new Peer();
-        peer.on("open", (id) => {
-          isHost = false;
-          isMultiplayer = true;
+        const attempt = openPeer(undefined, `Joining rink ${code}…`,
+          "Connection timed out. Check the host’s invite link and try again. Your network may block peer connections.");
+        if (!attempt) return;
+        let admitted = false;
+        attempt.on("error", error => {
+          if (peer !== attempt) return;
+          returnToMenu(error.type === "peer-unavailable"
+            ? `No rink found for ${code}. Open your host’s invite and check the code.`
+            : "Could not connect to the rink. Check your network and try again.");
+        });
+        attempt.on("open", id => {
+          if (peer !== attempt || hostConn) return;
           myId = id;
-
-          hostConn = peer.connect(ROOM_PREFIX + code, { reliable: true });
-
-          hostConn.on("open", () => {
-            hostConn.send({ type: "JOIN_REQUEST", name: myName });
-            startScreen.classList.add("hidden");
-            waitingRoomScreen.classList.remove("hidden");
-            document.getElementById("room-code-display").textContent = code;
-            document
-              .getElementById("host-start-match-btn")
-              .classList.add("hidden");
-            document
-              .getElementById("guest-wait-msg")
-              .classList.remove("hidden");
+          const connection = attempt.connect(ROOM_PREFIX + code, { reliable: true });
+          if (!connection) { returnToMenu("Could not open a connection to the host. Try joining again."); return; }
+          hostConn = connection;
+          connection.on("open", () => {
+            if (peer === attempt) connection.send({ type:"JOIN_REQUEST", name:myName });
           });
-
-          hostConn.on("data", (data) => {
+          connection.on("close", () => {
+            if (peer === attempt) returnToMenu(admitted
+              ? "The host disconnected. Use the room code to reconnect if the rink is still open."
+              : "The host closed the connection before you joined. Check the invite and try again.");
+          });
+          connection.on("error", () => {
+            if (peer === attempt) returnToMenu("Connection to the host failed. Check your network and try the invite again.");
+          });
+          connection.on("data", data => {
+            if (peer !== attempt || !data) return;
             if (data.type === "ROOM_FULL" || data.type === "ROUND_RUNNING") {
-              waitingRoomScreen.classList.add("hidden");
-              startScreen.classList.remove("hidden");
-              lobbyStatus.textContent = data.type === "ROOM_FULL"
-                ? "This rink is full. Try again when a skater leaves."
-                : "The round has started. Ask your host to open a new rink.";
-              document.getElementById("host-btn").disabled = false;
-              document.getElementById("join-btn").disabled = false;
-            } else if (data.type === "ROSTER_UPDATE") {
+              returnToMenu(data.type === "ROOM_FULL"
+                ? "All eight places are taken. Try again when a skater leaves."
+                : "A round is in progress. Try the same invite after the round.");
+              return;
+            }
+            if (data.type === "ROSTER_UPDATE" || data.type === "INIT_MATCH") {
+              if (!data.players.some(p => p.id === myId)) return;
               roomPlayers.clear();
-              data.players.forEach((p) => {
-                roomPlayers.set(p.id, p);
-                if (p.id === myId) myColorIndex = p.colorIndex;
-              });
-              renderWaitingRoomRoster();
-            } else if (data.type === "INIT_MATCH") {
-              data.players.forEach((p) => {
-                roomPlayers.set(p.id, p);
-                if (p.id === myId) myColorIndex = p.colorIndex;
-              });
-              startMultiplayerMatch(data.obstacles, data.crystals, data.finaleCrystals);
-            } else if (data.type === "PLAYER_STATE") {
-              const p = roomPlayers.get(data.id);
-              if (p) p.score = data.score;
-              applyRemotePlayerState(data.id, data);
-            } else if (data.type === "RED_TAKEN") {
-              if (!finaleStarted && gameState === "PLAYING") beginFinale();
-              takeRedCrystal(data.id, data.playerId);
-            } else if (data.type === "CRYSTAL_TAKEN") {
-              removeCrystalById(data.id);
-              if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
-            } else if (data.type === "PLAYER_COLLISION") {
-              handleRemotePlayerCollision(data.idA, data.idB);
-            } else if (data.type === "PLAYER_LEFT") {
+              data.players.forEach(p => roomPlayers.set(p.id,p));
+              myColorIndex = roomPlayers.get(myId).colorIndex;
+              if (!admitted) {
+                admitted = true;
+                isMultiplayer = true;
+                showWaitingRoom(code);
+              } else renderWaitingRoomRoster();
+              if (data.type === "INIT_MATCH") {
+                startMultiplayerMatch(data.obstacles, data.crystals, data.finaleCrystals);
+              }
+              return;
+            }
+            if (!admitted) return;
+            if (data.type === "PLAYER_LEFT") {
               roomPlayers.delete(data.id);
               removeRemoteSkater(data.id);
               updateLiveLeaderboard();
@@ -1466,19 +1523,23 @@
               gameoverScreen.classList.add("hidden");
               waitingRoomScreen.classList.remove("hidden");
               renderWaitingRoomRoster();
+            } else if (gameState === "PLAYING") {
+              if (data.type === "PLAYER_STATE") {
+                const p = roomPlayers.get(data.id);
+                if (!p) return;
+                p.score = data.score;
+                applyRemotePlayerState(data.id, data);
+              } else if (data.type === "RED_TAKEN") {
+                if (!finaleStarted) beginFinale();
+                takeRedCrystal(data.id, data.playerId);
+              } else if (data.type === "CRYSTAL_TAKEN") {
+                removeCrystalById(data.id);
+                if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
+              } else if (data.type === "PLAYER_COLLISION") {
+                handleRemotePlayerCollision(data.idA, data.idB);
+              }
             }
           });
-
-          hostConn.on("close", () => {
-            alert("The host disconnected. You’ll return to the start screen.");
-            location.reload();
-          });
-        });
-
-        peer.on("error", () => {
-          lobbyStatus.textContent = `Couldn’t reach rink ${code}. Check the code with your host.`;
-          document.getElementById("host-btn").disabled = false;
-          document.getElementById("join-btn").disabled = false;
         });
       });
 
@@ -2103,7 +2164,7 @@
 
           const rotations = Math.floor(skater.totalAirSpin / (Math.PI * 1.65));
           if (rotations >= 1) {
-            const pts = gainPoints(rotations * 200);
+            const pts = gainPoints(rotations * 50);
             const label =
               rotations === 1
                 ? "360° spin"

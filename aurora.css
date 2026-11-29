@@ -101,6 +101,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 }
 #waiting-room-screen h1, #gameover-screen h1 { font-size: clamp(3.4rem, 6vw, 6.8rem); }
 #waiting-room-screen .lobby-panel { text-align: center; }
+.invite-controls { display: grid; gap: 5px; }
+#invite-feedback { color: var(--ice); font-size: .82rem; }
+#invite-feedback:empty { display: none; }
 .room-code-badge {
   color: var(--ice); background: #0b202b; border: 1px solid #588879; border-radius: 2px;
   font: 600 2rem/1.15 var(--digits); letter-spacing: .21em; padding: 9px 0 9px .21em;
