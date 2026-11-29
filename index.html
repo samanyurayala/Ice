@@ -1106,7 +1106,7 @@
       let finaleStarted = false;
       let finaleCrystals = [];
       const pendingRedClaims = new Set();
-      const JUMP_POINTS = 25;
+      const POINTS_PER_SPIN = 100;
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
       const FINALE_MULTIPLIER = 1.5;
@@ -1155,7 +1155,8 @@
         vel: new THREE.Vector3(0, 0, 0),
         heading: 0,
         spinAngle: 0,
-        totalAirSpin: 0,
+        minSpinAngle: 0,
+        maxSpinAngle: 0,
         tilt: 0,
         isAirborne: false,
         isBraking: false,
@@ -2013,6 +2014,18 @@
        * INPUT HANDLING
        */
       const keys = {};
+      const gravity = 34;
+      function startJump(verticalSpeed) {
+        skater.isAirborne = true;
+        skater.vel.y = verticalSpeed;
+        skater.spinAngle = 0;
+        skater.minSpinAngle = 0;
+        skater.maxSpinAngle = 0;
+        skater.prevLeftUV = null;
+        skater.prevRightUV = null;
+        sound.playJump();
+      }
+
       window.addEventListener("keydown", (e) => {
         keys[e.code] = true;
         if (
@@ -2021,12 +2034,7 @@
           gameState === "PLAYING" &&
           !skater.isAirborne
         ) {
-          skater.isAirborne = true;
-          skater.vel.y = 14.5;
-          skater.totalAirSpin = 0;
-          skater.prevLeftUV = null;
-          skater.prevRightUV = null;
-          sound.playJump();
+          startJump(14.5);
           spawnIceParticles(skater.pos, 14, 0xffffff);
         }
       });
@@ -2336,9 +2344,10 @@
         const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
 
         if (skater.isAirborne) {
-          const spinStep = turnInput * 6.2 * dt;
-          skater.spinAngle += spinStep;
-          skater.totalAirSpin += Math.abs(spinStep);
+          const timeToLand = (skater.vel.y + Math.sqrt(skater.vel.y ** 2 + 2 * gravity * skater.pos.y)) / gravity;
+          skater.spinAngle += turnInput * 8 * Math.min(dt, timeToLand);
+          skater.minSpinAngle = Math.min(skater.minSpinAngle, skater.spinAngle);
+          skater.maxSpinAngle = Math.max(skater.maxSpinAngle, skater.spinAngle);
         } else {
           skater.heading += turnInput * 2.5 * dt;
           const targetTilt = -turnInput * 0.32;
@@ -2384,7 +2393,6 @@
 
         skater.pos.addScaledVector(skater.vel, dt);
         if (skater.isAirborne) {
-          const gravity = 34;
           skater.pos.y -= 0.5 * gravity * dt * dt;
           skater.vel.y -= gravity * dt;
         }
@@ -2397,9 +2405,9 @@
           skater.spinAngle = 0;
           skater.tilt = 0;
 
-          const rotations = Math.floor(skater.totalAirSpin / (Math.PI * 1.65));
+          const rotations = Math.floor((skater.maxSpinAngle - skater.minSpinAngle) / (2 * Math.PI));
           if (rotations >= 1) {
-            const pts = gainPoints(rotations * 50);
+            const pts = gainPoints(rotations * POINTS_PER_SPIN);
             const label =
               rotations === 1
                 ? "360° spin"
@@ -2409,14 +2417,12 @@
             trickFeedEl.textContent = `Landed a ${label} for ${pts} points.`;
             spawn3DPopup(
               skater.pos.clone().add(new THREE.Vector3(0, 3.5, 0)),
-              label,
+              `+${pts} · ${label}`,
               "#ffd166",
             );
             sound.playLand(true);
             spawnIceParticles(skater.pos, 22, 0x87e0fd);
           } else {
-            score += JUMP_POINTS;
-            trickFeedEl.textContent = `Jump +${JUMP_POINTS}`;
             sound.playLand(false);
             spawnIceParticles(skater.pos, 10, 0xffffff);
           }
@@ -2621,10 +2627,7 @@
           const clearedSnowbank = obs.isSnowbank && skater.pos.y > 1.1;
 
           if (dist < obs.radius + .7 && obs.isSnowbank && !skater.isAirborne && currentSpeed > 10) {
-            skater.isAirborne = true;
-            skater.vel.y = 17.5;
-            skater.totalAirSpin = 0;
-            sound.playJump();
+            startJump(17.5);
             trickFeedEl.textContent = "Off the snowbank! Hold a turn key to spin.";
             spawnIceParticles(skater.pos, 10, 0xe4f7ff);
             continue;
