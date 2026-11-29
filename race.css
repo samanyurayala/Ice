@@ -54,6 +54,13 @@
 }
 .race-clock { text-align: right; }
 .race-clock-column { display: grid; justify-items: end; gap: 6px; }
+.circuit-map { margin: 0; padding: 5px 8px 7px; width: clamp(114px, 12vw, 166px); }
+.circuit-map canvas { display: block; width: 100%; height: auto; }
+.circuit-map figcaption {
+  color: var(--ice); text-align: center; text-transform: uppercase;
+  font: 700 .82rem/1.15 var(--display); letter-spacing: .08em;
+}
+@media (max-height: 530px) { .circuit-map { width: 100px; } }
 #race-leave { pointer-events: auto; min-height: 32px; font-size: .88rem; padding: 6px 12px; }
 #race-standings { padding: 6px 0 0; margin: 8px 0 0; border-top: 1px solid #526c75; list-style: none; }
 #race-standings li { display: flex; gap: 8px; align-items: center; padding: 2px 0; font-size: .87rem; }

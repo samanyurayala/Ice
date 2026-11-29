@@ -3,6 +3,7 @@ window.RaceUI = (() => {
   let previousOrder = "";
   let previousCountdown = 0;
   let goUntil = 0;
+  let courseMap;
 
   function selectedMode() {
     return document.querySelector('input[name="game-mode"]:checked').value;
@@ -17,7 +18,7 @@ window.RaceUI = (() => {
 
   function showLobby(mode) {
     el("waiting-subtitle").textContent = mode === "race"
-      ? "Track race · Three laps around the oval. Share your invite to fill the grid."
+      ? "Switchback Circuit · Three laps. Share the invite to fill the grid."
       : "Crystal rush · Share the invite link so everyone opens the same rink.";
     el("host-start-match-btn").textContent = mode === "race" ? "Start race" : "Start the round";
   }
@@ -30,10 +31,67 @@ window.RaceUI = (() => {
     el("race-cue").hidden = true;
   }
 
-  function update({entries, myId, elapsedMs, totalLaps = 3, countdown = 0}) {
+  function prepareMap(route) {
+    const image = document.createElement("canvas");
+    image.width = 320;
+    image.height = 232;
+    const points = Array.from({length:240}, (_, i) => route.section(route.length * i / 240));
+    const xs = points.map(p => p.x), zs = points.map(p => p.z);
+    const left = Math.min(...xs), right = Math.max(...xs);
+    const top = Math.min(...zs), bottom = Math.max(...zs);
+    const scale = Math.min((image.width-18)/(right-left+route.width), (image.height-18)/(bottom-top+route.width));
+    const u = x => image.width/2 + (x-(left+right)/2)*scale;
+    const v = z => image.height/2 + (z-(top+bottom)/2)*scale;
+    const c = image.getContext("2d");
+    c.lineJoin = "round";
+    c.beginPath();
+    c.moveTo(u(points[0].x),v(points[0].z));
+    for (const p of points) c.lineTo(u(p.x),v(p.z));
+    c.closePath();
+    c.strokeStyle = "#8aa9ad";
+    c.lineWidth = route.width * scale + 2;
+    c.stroke();
+    c.strokeStyle = "#395561";
+    c.lineWidth = route.width * scale - 1;
+    c.stroke();
+    const a = route.section(0,-route.width/2), b = route.section(0, route.width/2);
+    c.beginPath();
+    c.moveTo(u(a.x),v(a.z)); c.lineTo(u(b.x),v(b.z));
+    c.strokeStyle = "#fff3cb"; c.lineWidth = 4; c.stroke();
+    return {route, image, u, v};
+  }
+
+  function drawMap(route, entries, mine, skater, remotes) {
+    if (courseMap?.route !== route) courseMap = prepareMap(route);
+    const {image, u, v} = courseMap;
+    const c = el("circuit-map").getContext("2d");
+    c.clearRect(0,0,image.width,image.height);
+    c.drawImage(image,0,0);
+    for (const entry of entries) {
+      const other = remotes.get(entry.id);
+      if (!other || entry.withdrawn) continue;
+      c.beginPath();
+      c.arc(u(other.pos.x),v(other.pos.z),5.5,0,Math.PI*2);
+      c.fillStyle = entry.colorCss;
+      c.fill();
+      c.strokeStyle = "#102630"; c.lineWidth = 2; c.stroke();
+    }
+    c.save();
+    c.translate(u(skater.pos.x),v(skater.pos.z));
+    c.rotate(-skater.heading);
+    c.beginPath(); c.moveTo(0,10); c.lineTo(-6,-6); c.lineTo(0,-3); c.lineTo(6,-6); c.closePath();
+    c.fillStyle = "#e5fff1"; c.fill(); c.strokeStyle = "#12332e"; c.lineWidth = 2; c.stroke();
+    c.restore();
+    const distance = mine.progress * route.length;
+    const section = route.sectors.filter(s => s.start <= distance).pop();
+    el("circuit-section").textContent = section?.name || "Finish straight";
+  }
+
+  function update({entries, myId, elapsedMs, route, localSkater, remotes, totalLaps = 3, countdown = 0}) {
     const myIndex = entries.findIndex(e => e.id === myId);
     if (myIndex < 0) return;
     const mine = entries[myIndex];
+    drawMap(route, entries, mine, localSkater, remotes);
     const finished = Number.isFinite(mine.finishMs);
     el("race-lap").textContent = Math.min(totalLaps, mine.laps + 1) + " / " + totalLaps;
     el("race-place-box").hidden = entries.length === 1;
@@ -112,7 +170,7 @@ window.RaceUI = (() => {
     const original = subtitle.textContent.trim();
     document.querySelector(".mode-picker").addEventListener("change", () => {
       const race = selectedMode() === "race";
-      subtitle.textContent = race ? "Three laps around the oval. Chase the clock solo or race your friends." : original;
+      subtitle.textContent = race ? "Switchback Circuit. Carry speed through the S-bends and brake for the hairpin. Three laps to the flag." : original;
       el("solo-btn").textContent = race ? "Race solo" : "Skate solo";
     });
   });

@@ -1,177 +1,126 @@
-/* global THREE */
+/* global buildRaceArt */
 function createRaceCourse(scene) {
-  const radius = 35, straight = 20, width = 20;
-  const inner = radius - width / 2, outer = radius + width / 2;
-  const arc = Math.PI * radius, length = 4 * straight + 2 * arc;
+  const halfWidth = 6.8;
   const totalLaps = 3;
-  let circuit;
+  // Each row gives the two control points and endpoint of a cubic, in rink coordinates.
+  const grid = [44, 0];
+  const curves = [
+    [44,-8,    44,-16,    44,-24],  // North straight
+    [44,-37,   36,-47,    23,-47],
+    [8,-47,   -13,-41,   -28,-41],
+    [-36.28,-41, -43,-34.28, -43,-26],  // 15-unit-radius hairpin
+    [-43,-17.72, -36.28,-11, -28,-11],
+    [-19,-11, -17,-14,    -9,-14],
+    [-.72,-14,  6,-7.28,    6,1],
+    [6,9.28,   -2,15,     -11,18],
+    [-20,21,  -30,22,     -30,32],
+    [-30,43,  -16,51,      -3,51],
+    [8,51,     14,41,      24,39],
+    [34,37,    44,34,      44,22],
+    [44,15,    44,7,       44,0],
+  ];
 
-  // Station zero is the finish stripe. All eight start slots have the same station.
-  function station(x, z) {
-    if (z < -straight) return straight + radius * Math.atan2(-z - straight, x);
-    if (z > straight) return 3 * straight + arc + radius * Math.atan2(z - straight, -x);
-    if (x < 0) return 2 * straight + arc + z;
-    return z <= 0 ? -z : length - z;
+  const samples = [{x:grid[0], z:grid[1], dx:0, dz:-1, s:0}];
+  const curveStarts = [];
+  for (const [x1,z1,x2,z2,x3,z3] of curves) {
+    const start = samples[samples.length - 1];
+    curveStarts.push(start.s);
+    for (let i = 1; i <= 32; i++) {
+      const t = i/32, u = 1-t;
+      const x = u*u*u*start.x + 3*t*u*u*x1 + 3*t*t*u*x2 + t*t*t*x3;
+      const z = u*u*u*start.z + 3*t*u*u*z1 + 3*t*t*u*z2 + t*t*t*z3;
+      const tx = u*u*(x1-start.x) + 2*t*u*(x2-x1) + t*t*(x3-x2);
+      const tz = u*u*(z1-start.z) + 2*t*u*(z2-z1) + t*t*(z3-z2);
+      const norm = Math.hypot(tx,tz);
+      const prev = samples[samples.length-1];
+      const segX = x-prev.x, segZ = z-prev.z, len = Math.hypot(segX, segZ);
+      Object.assign(prev, {segX, segZ, len, invLenSq:1/(len*len)});
+      samples.push({x,z,dx:tx/norm,dz:tz/norm,s:prev.s+len});
+    }
+  }
+  const length = samples[samples.length-1].s;
+
+  function section(distance, offset=0) {
+    const s = ((distance % length) + length) % length;
+    let lo=0, hi=samples.length-1;
+    while (lo+1<hi) {
+      const mid=(lo+hi)>>>1;
+      if (samples[mid].s<=s) lo=mid;
+      else hi=mid;
+    }
+    const a=samples[lo], b=samples[hi], t=(s-a.s)/a.len;
+    const tx=a.dx+(b.dx-a.dx)*t, tz=a.dz+(b.dz-a.dz)*t, n=Math.hypot(tx,tz);
+    const dx=tx/n, dz=tz/n;
+    return {x:a.x+a.segX*t-offset*dz, z:a.z+a.segZ*t+offset*dx, dx,dz};
   }
 
-  function section(s, r = radius) {
-    s = ((s % length) + length) % length;
-    if (s < straight) return { x:r, z:-s, dx:0, dz:-1 };
-    s -= straight;
-    if (s < arc) {
-      const a = s / radius;
-      return { x:r*Math.cos(a), z:-straight-r*Math.sin(a), dx:-Math.sin(a), dz:-Math.cos(a) };
+  function nearest(x,z) {
+    let bestSq=Infinity, best=0, along=0;
+    for (let i=0; i<samples.length-1; i++) {
+      const a=samples[i], ox=x-a.x, oz=z-a.z;
+      const t=Math.max(0,Math.min(1,(ox*a.segX+oz*a.segZ)*a.invLenSq));
+      const ex=ox-t*a.segX, ez=oz-t*a.segZ, sq=ex*ex+ez*ez;
+      if (sq<bestSq) {bestSq=sq;best=i;along=t;}
     }
-    s -= arc;
-    if (s < 2*straight) return { x:-r, z:s-straight, dx:0, dz:1 };
-    s -= 2*straight;
-    if (s < arc) {
-      const a = s / radius;
-      return { x:-r*Math.cos(a), z:straight+r*Math.sin(a), dx:Math.sin(a), dz:Math.cos(a) };
-    }
-    return { x:r, z:straight-(s-arc), dx:0, dz:-1 };
+    const a=samples[best], s=a.s+along*a.len;
+    return {x:a.x+a.segX*along,z:a.z+a.segZ*along,s:s>=length?0:s,distSq:bestSq};
   }
+
+  const route = {
+    length, width:2*halfWidth, halfWidth, section,
+    sectors:[
+      {name:'North Straight',start:0}, {name:'North Sweep',start:curveStarts[1]},
+      {name:'Quarry Hairpin',start:curveStarts[3]}, {name:'Needle Esses',start:curveStarts[5]},
+      {name:'Lodge Bend',start:curveStarts[9]}, {name:'Home Straight',start:curveStarts[12]},
+    ],
+  };
 
   function spawn(index) {
-    return { x:inner + width * ((index % 8 + .5) / 8), z:0, heading:Math.PI };
+    const offset=halfWidth*(2*((index%8)+.5)/8-1);
+    const p=section(0,offset);
+    return {x:p.x,z:p.z,heading:Math.atan2(p.dx,p.dz)};
   }
 
-  function constrain(pos, vel) {
-    const centerZ = Math.max(-straight, Math.min(straight, pos.z));
-    const dx = pos.x, dz = pos.z - centerZ, distance = Math.hypot(dx, dz);
-    const bound = Math.max(inner + .65, Math.min(outer - .65, distance));
-    if (distance === bound) return;
-    const nx = distance ? dx/distance : 1, nz = distance ? dz/distance : 0;
-    pos.x = nx*bound;
-    pos.z = centerZ + nz*bound;
-    const v = vel.x*nx + vel.z*nz;
-    if ((distance-bound)*v > 0) {
-      vel.x -= 1.28*v*nx;
-      vel.z -= 1.28*v*nz;
-    }
+  function constrain(pos,vel) {
+    const near=nearest(pos.x,pos.z), bound=halfWidth-.6;
+    if (near.distSq<=bound*bound) return;
+    const dist=Math.sqrt(near.distSq), nx=(pos.x-near.x)/dist,nz=(pos.z-near.z)/dist;
+    pos.x=near.x+nx*bound;
+    pos.z=near.z+nz*bound;
+    const out=vel.x*nx+vel.z*nz;
+    if (out>0) {vel.x-=1.28*out*nx;vel.z-=1.28*out*nz;}
   }
 
   function createRunner() {
-    return { distance:0, laps:0, progress:0, finished:false };
+    return {laps:0, progress:0, finished:false, distance:0, valid:true};
   }
 
-  function advance(runner, beforeX, beforeZ, pos) {
+  function advance(runner, beforeX,beforeZ,pos) {
     if (runner.finished) return;
-    // The game caps each local step at 2.4 units. A reposition must not earn distance.
-    if (Math.hypot(pos.x-beforeX, pos.z-beforeZ) > 8) return;
-    let delta = station(pos.x,pos.z) - station(beforeX,beforeZ);
-    if (delta > length/2) delta -= length;
-    if (delta < -length/2) delta += length;
-    runner.distance += delta;
-    const completed = Math.max(0, (runner.distance + 1e-8)/length);
-    runner.finished = completed >= totalLaps;
-    runner.laps = Math.min(totalLaps, Math.floor(completed));
-    runner.progress = runner.finished ? 0 : completed-runner.laps;
+    const a=nearest(beforeX,beforeZ), b=nearest(pos.x,pos.z);
+    // A discontinuity or an off-course sample invalidates this lap until the next start-line pass.
+    if (Math.hypot(pos.x-beforeX,pos.z-beforeZ)>8 || Math.max(a.distSq,b.distSq)>(halfWidth+.1)**2) {
+      runner.valid=false; runner.progress=0; return;
+    }
+    let delta=b.s-a.s;
+    const crossesLine=delta < -length/2;
+    if (crossesLine) delta+=length;
+    else if (delta>length/2) delta-=length;
+    if (!runner.valid && !crossesLine) return;
+    runner.distance+=delta;
+    if (crossesLine && (runner.distance>=length-1e-6 || !runner.valid)) {
+      if (runner.valid) runner.laps++;
+      runner.valid=true;
+      runner.distance=b.s;
+    }
+    runner.finished=runner.laps>=totalLaps;
+    runner.progress=runner.finished?0:Math.max(0,Math.min(1,runner.distance/length));
   }
 
-  function paintTrack() {
-    const size = 1536, span = 138;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = size;
-    const c = canvas.getContext('2d');
-    c.translate(size/2,size/2);
-    c.scale(size/span,size/span);
-    function oval(r) {
-      c.beginPath();
-      c.moveTo(r,straight);
-      c.lineTo(r,-straight);
-      c.arc(0,-straight,r,0,-Math.PI,true);
-      c.lineTo(-r,straight);
-      c.arc(0,straight,r,Math.PI,0,true);
-      c.closePath();
-    }
-    function stripe(r,color,thickness) {
-      oval(r);c.strokeStyle=color;c.lineWidth=thickness;c.stroke();
-    }
-    // Translucent board paint leaves the scored ice and live blade marks visible.
-    oval(inner);c.fillStyle='rgba(55,97,127,.27)';c.fill();
-    stripe(radius,'rgba(231,255,251,.21)',width);
-    for (const r of [inner,outer]) {
-      stripe(r,'#345b73',.48);
-      stripe(r+(r===inner?.50:-.50),'#e0fff3',.23);
-    }
-    c.setLineDash([.56,1.28]);
-    for (const r of [inner+5, inner+10, inner+15]) stripe(r,'rgba(255,255,255,.62)',.12);
-    c.setLineDash([]);
-    for (let i=0;i<18;i++) {
-      const p = section(length*(i+.5)/18, inner+1.8);
-      c.save();c.translate(p.x,p.z);c.rotate(Math.atan2(p.dz,p.dx));
-      c.beginPath();c.moveTo(1.17,0);c.lineTo(-.12,-.84);c.lineTo(-.75,-.84);
-      c.lineTo(.47,0);c.lineTo(-.75,.84);c.lineTo(-.12,.84);c.closePath();
-      c.fillStyle='#456b82';c.fill();c.restore();
-    }
-    const tile = width/32;
-    for (let row=0;row<3;row++) for (let i=0;i<32;i++) {
-      c.fillStyle=(row+i)%2 ? '#f7faec' : '#253e52';
-      c.fillRect(inner+i*tile,(row-1.5)*tile,tile+.005,tile+.005);
-    }
-    c.textAlign='center';c.textBaseline='middle';
-    c.fillStyle='rgba(29,72,88,.55)';
-    c.font='italic 800 5px "Barlow Condensed",sans-serif';
-    c.fillText('AURORA BASIN',0,1,31);
-    c.font='700 1.8px "Barlow Condensed",sans-serif';
-    c.fillText('SPEED SKATING',0,5);
-    c.lineWidth=.55;c.lineJoin='round';c.strokeStyle='rgba(29,72,88,.55)';
-    c.beginPath();c.moveTo(-6,-3);c.lineTo(-2,-9);c.lineTo(.25,-5.5);
-    c.lineTo(2.4,-11);c.lineTo(7,-3);c.closePath();c.stroke();
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.anisotropy = 4;
-    const material = new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false});
-    const ice = new THREE.Mesh(new THREE.PlaneGeometry(span,span), material);
-    ice.rotation.x = -Math.PI/2;ice.position.y = .018;ice.renderOrder = -2;
-    return ice;
+  let art;
+  function show(visible) {
+    if (visible && !art) art=buildRaceArt(scene,route);
+    if (art) art.visible=visible;
   }
-
-  function build() {
-    const group = new THREE.Group();
-    group.add(paintTrack());
-    const markerCount=96, marker=new THREE.Object3D();
-    const bumpers=new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(.35,.57,.38,10),
-      new THREE.MeshStandardMaterial({roughness:.75}),markerCount
-    );
-    const color=new THREE.Color();
-    for (let i=0;i<markerCount;i++) {
-      const inside = i%2 === 0;
-      const p = section((Math.floor(i/2)+.5)*length/(markerCount/2), inside?inner-.3:outer+.3);
-      marker.position.set(p.x,.19,p.z);marker.updateMatrix();
-      bumpers.setMatrixAt(i,marker.matrix);
-      bumpers.setColorAt(i,color.set(inside ? 0xd3624c : 0x486e8d));
-    }
-    group.add(bumpers);
-    const poleMat = new THREE.MeshStandardMaterial({color:0x31495a,roughness:.6});
-    const pennant = document.createElement('canvas');
-    pennant.width=256;pennant.height=64;
-    const c=pennant.getContext('2d');
-    c.fillStyle='#1e4052';c.fillRect(0,0,256,64);
-    for (let row=0;row<4;row++) for (let i=0;i<3;i++) {
-      c.fillStyle=(i+row)%2?'#f4f4db':'#324f5a';c.fillRect(i*16,row*16,16,16);
-    }
-    c.fillStyle='#b5ffe9';c.font='italic 800 48px "Barlow Condensed",sans-serif';
-    c.textAlign='center';c.textBaseline='middle';c.fillText('FINISH',151,33,177);
-    const flagMaterial=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(pennant)});
-    for (const side of [-1,1]) {
-      const x = side===1 ? outer+.8 : inner-.8;
-      const pole=new THREE.Mesh(new THREE.CylinderGeometry(.085,.12,4.75,8),poleMat);
-      pole.position.set(x,2.375,0);group.add(pole);
-      const flagX=x+side*1.65;
-      for(const face of [0,Math.PI]){
-        const flag=new THREE.Mesh(new THREE.PlaneGeometry(3.32,.86),flagMaterial);
-        flag.position.set(flagX,4.23,face===0?.023:-.023);
-        flag.rotation.y=face;group.add(flag);
-      }
-    }
-    scene.add(group);
-    return group;
-  }
-
-  return {spawn,constrain,createRunner,advance,totalLaps,show(visible) {
-    if (visible && !circuit) circuit=build();
-    if (circuit) circuit.visible=visible;
-  }};
+  return {route, spawn, constrain, createRunner, advance, totalLaps, show};
 }

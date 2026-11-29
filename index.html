@@ -486,6 +486,7 @@
     <link rel="stylesheet" href="./race.css" />
     <script src="./race-ui.js"></script>
     <script src="./arena.js"></script>
+    <script src="./race-art.js"></script>
     <script src="./race.js"></script>
   </head>
   <body>
@@ -522,6 +523,10 @@
         </div>
         <div class="race-clock-column">
           <div class="race-clock hud-box"><div class="hud-label">Race time</div><strong id="race-time">0:00.00</strong></div>
+          <figure class="circuit-map hud-box">
+            <canvas id="circuit-map" width="320" height="232" aria-label="Switchback Circuit map and live skater positions"></canvas>
+            <figcaption id="circuit-section"></figcaption>
+          </figure>
           <button type="button" id="race-leave" class="btn btn-secondary">Leave race</button>
         </div>
         <div id="race-cue" role="status" hidden></div>
@@ -920,8 +925,9 @@
         const racing = mode === "race";
         showCourse(racing);
         if (racing) {
-          camera.position.set(49, 43, 68);
-          camera.lookAt(0, 0, -10);
+          const focusX = window.innerWidth > 600 ? -Math.min(36, 22 * camera.aspect) : 0;
+          camera.position.set(focusX + 18, 100, 89);
+          camera.lookAt(focusX, 0, 0);
         } else {
           camera.position.set(17, 8.5, 21);
           camera.lookAt(-3, 8, -75);
@@ -1229,7 +1235,7 @@
       function updateLiveLeaderboard() {
         if (gameMode === "race") {
           const elapsedMs = raceClockMs();
-          RaceUI.update({entries:raceStandings(), myId, elapsedMs:Math.max(0,elapsedMs),
+          RaceUI.update({entries:raceStandings(), myId, route:raceCourse.route, localSkater:skater, remotes:remoteSkaters, elapsedMs:Math.max(0,elapsedMs),
             countdown:Math.max(0,Math.ceil(-elapsedMs/1000))});
           return;
         }
@@ -1317,7 +1323,7 @@
       /**
        * MULTIPLAYER NETWORKING (PeerJS Star Topology)
        */
-      const ROOM_PREFIX = "frost-glide-aurora-v2-";
+      const ROOM_PREFIX = "frost-glide-aurora-v3-";
 
       const inviteCode = new URLSearchParams(location.hash.slice(1)).get("rink")?.toUpperCase();
       if (/^[A-Z2-9]{4}$/.test(inviteCode || "")) {
