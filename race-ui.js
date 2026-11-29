@@ -18,9 +18,9 @@ window.RaceUI = (() => {
 
   function showLobby(mode) {
     el("waiting-subtitle").textContent = mode === "race"
-      ? "Switchback Circuit · Three laps. Share the invite to fill the grid."
-      : "Crystal rush · Share the invite link so everyone opens the same rink.";
-    el("host-start-match-btn").textContent = mode === "race" ? "Start race" : "Start the round";
+      ? "Three laps of Switchback Circuit. First across the line wins."
+      : "One minute to collect crystals and land tricks. Highest score wins.";
+    el("host-start-match-btn").textContent = mode === "race" ? "Start race" : "Start Crystal Rush";
   }
 
   function setMode(mode) {
