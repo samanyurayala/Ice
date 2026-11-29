@@ -483,7 +483,10 @@
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
     <link rel="stylesheet" href="./aurora.css" />
+    <link rel="stylesheet" href="./race.css" />
+    <script src="./race-ui.js"></script>
     <script src="./arena.js"></script>
+    <script src="./race.js"></script>
   </head>
   <body>
     <div id="game-container">
@@ -509,12 +512,34 @@
         </div>
       </div>
 
+      <div id="race-hud">
+        <div class="race-board hud-box">
+          <div class="race-splits">
+            <div><div class="hud-label">Lap</div><strong id="race-lap">1 / 3</strong></div>
+            <div id="race-place-box"><div class="hud-label">Position</div><strong id="race-place">1 / 1</strong></div>
+          </div>
+          <ol id="race-standings" aria-label="Race order"></ol>
+        </div>
+        <div class="race-clock-column">
+          <div class="race-clock hud-box"><div class="hud-label">Race time</div><strong id="race-time">0:00.00</strong></div>
+          <button type="button" id="race-leave" class="btn btn-secondary">Leave race</button>
+        </div>
+        <div id="race-cue" role="status" hidden></div>
+      </div>
+
       <div id="controls-hint">
+        <span class="crystal-controls">
         <span class="key">W</span>/<span class="key">↑</span> Push off
         &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> /
         <span class="key">←</span><span class="key">→</span> Turn / spin
         &nbsp;|&nbsp; <span class="key">SPACE</span> Jump &nbsp;|&nbsp;
         <span class="key">SHIFT</span> Brake
+        </span>
+        <span class="race-controls">
+          <span class="key">W</span>/<span class="key">↑</span> Push off
+          &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> / <span class="key">←</span><span class="key">→</span> Steer
+          &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
+        </span>
       </div>
 
       <button id="sound-toggle">Sound on</button>
@@ -528,6 +553,19 @@
         </p>
 
         <div class="lobby-panel">
+          <fieldset class="mode-picker">
+            <legend class="hud-label">Game mode</legend>
+            <div class="mode-options">
+              <label>
+                <input type="radio" name="game-mode" value="crystal" checked />
+                <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 9-7 11-7-11zM5 11h14m-7-9-2 9 2 11 2-11z"/></svg>Crystal rush</span>
+              </label>
+              <label>
+                <input type="radio" name="game-mode" value="race" />
+                <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V4m0 0c5-4 10 4 16 0v9c-6 4-11-4-16 0"/><path d="M9 4v8m5-6v8M4 8c5-4 10 4 16 0"/></svg>Track race</span>
+              </label>
+            </div>
+          </fieldset>
           <div class="input-group">
             <div class="hud-label"><label for="player-name-input">Skater name</label></div>
             <input
@@ -603,7 +641,10 @@
           Your minute on the ice is up.
         </p>
         <div class="final-leaderboard" id="final-leaderboard"></div>
-        <button class="btn" id="restart-btn">Skate another round</button>
+        <div class="results-actions">
+          <button class="btn" id="restart-btn">Skate another round</button>
+          <button class="btn btn-secondary" id="results-menu">Back to menu</button>
+        </div>
       </div>
     </div>
 
@@ -869,6 +910,25 @@
       scene.add(rimMesh);
 
       const skyDome = AuroraBasin.build(scene, RINK_RADIUS);
+      let raceCourse;
+      function showCourse(racing) {
+        if (racing && !raceCourse) raceCourse = createRaceCourse(scene);
+        raceCourse?.show(racing);
+      }
+
+      function previewArena(mode) {
+        const racing = mode === "race";
+        showCourse(racing);
+        if (racing) {
+          camera.position.set(49, 43, 68);
+          camera.lookAt(0, 0, -10);
+        } else {
+          camera.position.set(17, 8.5, 21);
+          camera.lookAt(-3, 8, -75);
+        }
+        skyDome.position.copy(camera.position);
+        renderer.render(scene, camera);
+      }
 
       /**
        * 8 DISTINCT SKATER OUTFIT COLORS & CHARACTER BUILDER
@@ -1017,6 +1077,7 @@
        */
       const MAX_PLAYERS = 8;
       let gameState = "MENU";
+      let gameMode = "crystal";
       let isMultiplayer = false;
       let isHost = false;
       let myId = "local";
@@ -1166,6 +1227,12 @@
       }
 
       function updateLiveLeaderboard() {
+        if (gameMode === "race") {
+          const elapsedMs = raceClockMs();
+          RaceUI.update({entries:raceStandings(), myId, elapsedMs:Math.max(0,elapsedMs),
+            countdown:Math.max(0,Math.ceil(-elapsedMs/1000))});
+          return;
+        }
         if (!isMultiplayer) {
           lbHeaderEl.textContent = "Your points";
           leaderboardListEl.innerHTML = `
@@ -1250,7 +1317,7 @@
       /**
        * MULTIPLAYER NETWORKING (PeerJS Star Topology)
        */
-      const ROOM_PREFIX = "frost-glide-aurora-v1-";
+      const ROOM_PREFIX = "frost-glide-aurora-v2-";
 
       const inviteCode = new URLSearchParams(location.hash.slice(1)).get("rink")?.toUpperCase();
       if (/^[A-Z2-9]{4}$/.test(inviteCode || "")) {
@@ -1306,6 +1373,7 @@
 
       function returnToMenu(message) {
         clearTimeout(connectionTimer);
+        cancelAnimationFrame(frameRequest);
         const oldPeer = peer;
         peer = null;
         hostConn = null;
@@ -1315,6 +1383,8 @@
         isMultiplayer = false;
         isHost = false;
         gameState = "MENU";
+        gameMode = "crystal";
+        RaceUI.setMode(gameMode);
         myId = "local";
         myColorIndex = 0;
         if (oldPeer && !oldPeer.destroyed) oldPeer.destroy();
@@ -1322,6 +1392,11 @@
         waitingRoomScreen.classList.add("hidden");
         gameoverScreen.classList.add("hidden");
         startScreen.classList.remove("hidden");
+        localRig.group.visible = localRig.shadow.visible = false;
+        obstacles.forEach(o => { o.mesh.visible = false; });
+        crystals.forEach(c => { c.mesh.visible = c.ring.visible = false; });
+        particles.forEach(p => { p.mesh.visible = false; });
+        previewArena(RaceUI.selectedMode());
         lobbyStatus.textContent = message;
         lockMenu(false);
       }
@@ -1351,7 +1426,9 @@
       }
 
       function showWaitingRoom(code) {
+        previewArena(gameMode);
         clearTimeout(connectionTimer);
+        RaceUI.showLobby(gameMode);
         document.getElementById("manual-invite").hidden = true;
         document.getElementById("invite-feedback").textContent = "";
         document.getElementById("room-code-display").textContent = code;
@@ -1369,6 +1446,103 @@
         });
       }
 
+      const raceRunners = new Map();
+      let raceId = 0;
+      let raceStartAt = 0;
+      let lastRaceBroadcast = -Infinity;
+      let alignGuestClock = false;
+
+      function resetRaceTiming(roster) {
+        raceStartAt = performance.now() + 3000;
+        lastRaceBroadcast = -Infinity;
+        alignGuestClock = isMultiplayer && !isHost;
+        raceRunners.clear();
+        roster.forEach((player, index) => {
+          const start = raceCourse.spawn(index);
+          raceRunners.set(player.id, {
+            id: player.id, name: player.name,
+            colorCss: SKATER_PALETTE[player.colorIndex].css,
+            runner: raceCourse.createRunner(index), x: start.x, z: start.z,
+            finishMs: null, withdrawn: false
+          });
+        });
+      }
+
+      function raceClockMs() {
+        return performance.now() - raceStartAt;
+      }
+
+      function raceStandings() {
+        const rows = Array.from(raceRunners.values(), r => ({
+          id: r.id, name: r.name, colorCss: r.colorCss,
+          laps: r.runner.laps, progress: r.runner.progress,
+          finishMs: r.finishMs, withdrawn: r.withdrawn
+        }));
+        rows.sort((a, b) => {
+          if (a.withdrawn !== b.withdrawn) return a.withdrawn ? 1 : -1;
+          if (a.finishMs !== null || b.finishMs !== null) {
+            return (a.finishMs ?? Infinity) - (b.finishMs ?? Infinity);
+          }
+          return b.laps - a.laps || b.progress - a.progress;
+        });
+        return rows;
+      }
+
+      function sendRaceUpdate(done) {
+        if (!isMultiplayer) return;
+        const elapsed = raceClockMs();
+        lastRaceBroadcast = elapsed;
+        const racers = Array.from(raceRunners.values(), r => ({
+          id: r.id, laps: r.runner.laps, progress: r.runner.progress,
+          finishMs: r.finishMs, withdrawn: r.withdrawn
+        }));
+        broadcastFromHost({type: "RACE_UPDATE", raceId, elapsed, racers, done});
+      }
+
+      function updateRaceFinish() {
+        const done = Array.from(raceRunners.values()).every(r => r.finishMs !== null || r.withdrawn);
+        sendRaceUpdate(done);
+        if (done) endGame();
+      }
+
+      function recordRacePosition(id, pos) {
+        const racer = raceRunners.get(id);
+        const elapsed = raceClockMs();
+        if (!racer || racer.finishMs !== null || racer.withdrawn || elapsed < 0) return;
+        raceCourse.advance(racer.runner, racer.x, racer.z, pos);
+        racer.x = pos.x;
+        racer.z = pos.z;
+        if (racer.runner.finished) {
+          racer.finishMs = elapsed;
+          updateRaceFinish();
+        }
+      }
+
+      function sampleLocalRacer(pos) {
+        if (isMultiplayer && !isHost) return;
+        recordRacePosition(myId, pos);
+        if (gameState === "PLAYING" && isHost && raceClockMs() - lastRaceBroadcast >= 100) {
+          sendRaceUpdate(false);
+        }
+      }
+
+      function receiveRaceUpdate(data) {
+        if (data.raceId !== raceId) return;
+        if (alignGuestClock) {
+          raceStartAt = performance.now() - data.elapsed;
+          alignGuestClock = false;
+        }
+        for (const row of data.racers) {
+          const racer = raceRunners.get(row.id);
+          if (!racer) continue;
+          racer.runner.laps = row.laps;
+          racer.runner.progress = row.progress;
+          racer.finishMs = row.finishMs;
+          racer.withdrawn = row.withdrawn;
+        }
+        if (data.done) endGame();
+      }
+
       function getNextAvailableColorIndex() {
         const used = new Set(Array.from(roomPlayers.values(), p => p.colorIndex));
         for (let i = 0; i < MAX_PLAYERS; i++) if (!used.has(i)) return i;
@@ -1377,7 +1551,7 @@
 
       function syncRosterToAll() {
         renderWaitingRoomRoster();
-        broadcastFromHost({ type: "ROSTER_UPDATE", players: Array.from(roomPlayers.values()) });
+        broadcastFromHost({ type: "ROSTER_UPDATE", mode: gameMode, players: Array.from(roomPlayers.values()) });
       }
 
       function receiveGuest(attempt, connection) {
@@ -1395,6 +1569,11 @@
           removeRemoteSkater(id);
           if (gameState === "PLAYING") {
             broadcastFromHost({ type: "PLAYER_LEFT", id });
+            const racer = raceRunners.get(id);
+            if (gameMode === "race" && racer && racer.finishMs === null) {
+              racer.withdrawn = true;
+              updateRaceFinish();
+            }
             updateLiveLeaderboard();
           } else syncRosterToAll();
         }
@@ -1420,9 +1599,16 @@
           }
           if (gameState !== "PLAYING" || guestConns.get(id) !== connection) return;
           if (data.type === "PLAYER_STATE") {
-            roomPlayers.get(id).score = data.score;
+            if (gameMode === "race") {
+              if (data.raceId !== raceId || !Number.isFinite(data.x) || !Number.isFinite(data.z)) return;
+              recordRacePosition(id, data);
+            } else {
+              roomPlayers.get(id).score = data.score;
+            }
             applyRemotePlayerState(id, data);
             broadcastFromHost({...data, id}, id);
+          } else if (gameMode === "race") {
+            return;
           } else if (data.type === "RED_CLAIM") {
             acceptRedClaim(data.id, id);
           } else if (data.type === "CRYSTAL_TAKEN") {
@@ -1444,6 +1630,7 @@
           if (peer !== attempt || isHost) return;
           isHost = true;
           isMultiplayer = true;
+          gameMode = RaceUI.selectedMode();
           myId = id;
           roomPlayers.set(id, {id, name:myName, colorIndex:0, isHost:true, score:0});
           showWaitingRoom(code);
@@ -1504,6 +1691,7 @@
             }
             if (data.type === "ROSTER_UPDATE" || data.type === "INIT_MATCH") {
               if (!data.players.some(p => p.id === myId)) return;
+              gameMode = data.mode === "race" ? "race" : "crystal";
               roomPlayers.clear();
               data.players.forEach(p => roomPlayers.set(p.id,p));
               myColorIndex = roomPlayers.get(myId).colorIndex;
@@ -1513,6 +1701,7 @@
                 showWaitingRoom(code);
               } else renderWaitingRoomRoster();
               if (data.type === "INIT_MATCH") {
+                raceId = data.raceId ?? 0;
                 startMultiplayerMatch(data.obstacles, data.crystals, data.finaleCrystals);
               }
               return;
@@ -1530,8 +1719,11 @@
               if (data.type === "PLAYER_STATE") {
                 const p = roomPlayers.get(data.id);
                 if (!p) return;
-                p.score = data.score;
+                if (gameMode === "race" && data.raceId !== raceId) return;
+                if (gameMode !== "race") p.score = data.score;
                 applyRemotePlayerState(data.id, data);
+              } else if (gameMode === "race") {
+                if (data.type === "RACE_UPDATE") receiveRaceUpdate(data);
               } else if (data.type === "RED_TAKEN") {
                 if (!finaleStarted) beginFinale();
                 takeRedCrystal(data.id, data.playerId);
@@ -1557,20 +1749,17 @@
         roomPlayers.forEach((p) => {
           p.score = 0;
         });
-        const obstacleData = generateObstacleData(16);
-
-        // Scale gems count relative to player count (balanced scaling: base 10 + 2 per extra player, capped at 18)
-        const playerCount = Math.max(1, roomPlayers.size);
-        const gemCount = Math.min(18, 9 + playerCount * 2);
-
-        const crystalData = [];
-        for (let i = 0; i < gemCount; i++)
-          crystalData.push(generateCrystalData());
-
-        const reds = generateFinaleCrystals(obstacleData);
+        const racing = gameMode === "race";
+        if (racing) raceId++;
+        const obstacleData = racing ? [] : generateObstacleData(16);
+        const gemCount = racing ? 0 : Math.min(18, 9 + roomPlayers.size * 2);
+        const crystalData = Array.from({length: gemCount}, () => generateCrystalData());
+        const reds = racing ? [] : generateFinaleCrystals(obstacleData);
         const playerList = Array.from(roomPlayers.values());
         broadcastFromHost({
           type: "INIT_MATCH",
+          mode: gameMode,
+          raceId,
           obstacles: obstacleData,
           crystals: crystalData,
           finaleCrystals: reds,
@@ -1644,6 +1833,7 @@
       }
 
       function handleRemotePlayerCollision(idA, idB) {
+        if (gameMode === "race") return;
         if (idA === myId || idB === myId) {
           score = Math.max(0, score - 150);
           screenShake = 0.5;
@@ -1820,6 +2010,7 @@
         keys[e.code] = true;
         if (
           e.code === "Space" &&
+          gameMode !== "race" &&
           gameState === "PLAYING" &&
           !skater.isAirborne
         ) {
@@ -1892,6 +2083,14 @@
        */
       function resetCommonMatchState(obstacleData, crystalData, reds) {
         sound.init();
+        cancelAnimationFrame(frameRequest);
+        const racing = gameMode === "race";
+        RaceUI.setMode(gameMode);
+        showCourse(racing);
+        if (racing) {
+          const roster = isMultiplayer ? [...roomPlayers.values()] : [{id:myId, name:myName, colorIndex:0}];
+          resetRaceTiming(roster);
+        }
         score = 0;
         timeLeft = 60;
         roundDeadline = performance.now() + 60000;
@@ -1919,12 +2118,19 @@
         crystalData.forEach((c) => addCrystalFromData(c));
 
         skater.vel.set(0, 0, 0);
-        skater.heading = Math.PI;
+        skater.heading = racing ? raceCourse.spawn(0).heading : Math.PI;
+        skater.isBraking = false;
         skater.spinAngle = 0;
         skater.tilt = 0;
         skater.isAirborne = false;
         skater.prevLeftUV = null;
         skater.prevRightUV = null;
+        screenShake = 0;
+        netSendTimer = 0;
+        if (racing) {
+          camera.position.set(skater.pos.x, 6.2, skater.pos.z + 11.5);
+          camera.lookAt(skater.pos.x, 2, skater.pos.z - 4);
+        }
 
         startScreen.classList.add("hidden");
         waitingRoomScreen.classList.add("hidden");
@@ -1933,16 +2139,24 @@
         updateLiveLeaderboard();
         gameState = "PLAYING";
         lastTime = performance.now();
-        requestAnimationFrame(animate);
+        frameRequest = requestAnimationFrame(animate);
       }
 
       function startSoloGame() {
         sanitizeName();
+        gameMode = RaceUI.selectedMode();
         isMultiplayer = false;
         myColorIndex = 0;
         rebuildLocalRig(0);
         clearAllRemoteSkaters();
 
+        if (gameMode === "race") {
+          showCourse(true);
+          const start = raceCourse.spawn(0);
+          skater.pos.set(start.x, 0, start.z);
+          resetCommonMatchState([], [], []);
+          return;
+        }
         skater.pos.set(0, 0, 0);
 
         const obs = generateObstacleData(16);
@@ -1959,28 +2173,21 @@
         clearAllRemoteSkaters();
 
         const orderedIds = Array.from(roomPlayers.keys());
-        const myIdx = Math.max(0, orderedIds.indexOf(myId));
+        showCourse(gameMode === "race");
         const total = Math.max(1, orderedIds.length);
-        const spawnAngle = (myIdx / total) * Math.PI * 2;
         const spawnRadius = total > 1 ? 5.5 : 0;
-
-        skater.pos.set(
-          Math.cos(spawnAngle) * spawnRadius,
-          0,
-          Math.sin(spawnAngle) * spawnRadius,
-        );
 
         roomPlayers.forEach((p, id) => {
           p.score = 0;
-          if (id !== myId) {
-            const idx = orderedIds.indexOf(id);
-            const ang = (idx / total) * Math.PI * 2;
+          const idx = orderedIds.indexOf(id);
+          const ang = (idx / total) * Math.PI * 2;
+          const start = gameMode === "race" ? raceCourse.spawn(idx) :
+            {x:Math.cos(ang)*spawnRadius, z:Math.sin(ang)*spawnRadius};
+          if (id === myId) {
+            skater.pos.set(start.x, 0, start.z);
+          } else {
             const entry = ensureRemoteSkater(id);
-            entry.pos.set(
-              Math.cos(ang) * spawnRadius,
-              0,
-              Math.sin(ang) * spawnRadius,
-            );
+            entry.pos.set(start.x, 0, start.z);
             entry.targetPos.copy(entry.pos);
           }
         });
@@ -1995,6 +2202,10 @@
           r.tagEl.style.display = "none";
         });
 
+        if (gameMode === "race") {
+          RaceUI.results({entries:raceStandings(), myId, canRestart:!isMultiplayer || isHost});
+          return;
+        }
         if (isMultiplayer) {
           const entries = [];
           roomPlayers.forEach((p, id) => {
@@ -2078,27 +2289,41 @@
         }
       });
 
+      document.querySelector(".mode-picker").addEventListener("change", () => previewArena(RaceUI.selectedMode()));
+      function leaveRink() {
+        if (isMultiplayer && isHost && guestConns.size &&
+            !confirm("Close this rink and disconnect the other skaters?")) return;
+        returnToMenu("");
+      }
+      document.getElementById("race-leave").addEventListener("click", leaveRink);
+      document.getElementById("results-menu").addEventListener("click", leaveRink);
+
       /**
        * PHYSICS & NETWORK SYNC UPDATE
        */
       function updatePhysics(dt) {
-        timeLeft = (roundDeadline - performance.now()) / 1000;
-        if (timeLeft <= 0) {
-          timeLeft = 0;
-          timeEl.textContent = "0";
-          endGame();
-          return;
+        const racing = gameMode === "race";
+        const raceLocked = racing && (raceClockMs() < 0 || raceRunners.get(myId)?.finishMs != null);
+        if (raceLocked) skater.vel.set(0, 0, 0);
+        if (!racing) {
+          timeLeft = (roundDeadline - performance.now()) / 1000;
+          if (timeLeft <= 0) {
+            timeLeft = 0;
+            timeEl.textContent = "0";
+            endGame();
+            return;
+          }
+          if (timeLeft <= 10 && !finaleStarted) beginFinale();
+          timeEl.textContent = Math.ceil(timeLeft);
         }
-        if (timeLeft <= 10 && !finaleStarted) beginFinale();
-        timeEl.textContent = Math.ceil(timeLeft);
 
         if (screenShake > 0) screenShake *= 0.85;
 
         // Controls
-        const pushForward = keys["KeyW"] || keys["ArrowUp"];
-        const pushBack = keys["KeyS"] || keys["ArrowDown"];
-        const turnLeft = keys["KeyA"] || keys["ArrowLeft"];
-        const turnRight = keys["KeyD"] || keys["ArrowRight"];
+        const pushForward = !raceLocked && (keys["KeyW"] || keys["ArrowUp"]);
+        const pushBack = !raceLocked && (keys["KeyS"] || keys["ArrowDown"]);
+        const turnLeft = !raceLocked && (keys["KeyA"] || keys["ArrowLeft"]);
+        const turnRight = !raceLocked && (keys["KeyD"] || keys["ArrowRight"]);
         skater.isBraking = keys["ShiftLeft"] || keys["ShiftRight"];
 
         const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
@@ -2191,7 +2416,11 @@
 
         // Rink Circular Snowbank Boundary Bounce
         const distFromCenter = Math.hypot(skater.pos.x, skater.pos.z);
-        if (distFromCenter > RINK_RADIUS - 1.8) {
+        if (racing) {
+          raceCourse.constrain(skater.pos, skater.vel);
+          sampleLocalRacer(skater.pos);
+          if (gameState !== "PLAYING") return;
+        } else if (distFromCenter > RINK_RADIUS - 1.8) {
           const normal = new THREE.Vector3(
             skater.pos.x,
             0,
@@ -2259,7 +2488,16 @@
               !entry.isAirborne &&
               skater.pos.y < 1 &&
               entry.pos.y < 1;
-            if (
+            if (racing && bothGrounded && p2pDist < 1.4 && !raceLocked &&
+                raceRunners.get(remoteId)?.finishMs == null) {
+              const away = skater.pos.clone().sub(entry.pos);
+              if (away.lengthSq() === 0) away.x = myId < remoteId ? -1 : 1;
+              away.normalize();
+              skater.pos.addScaledVector(away, (1.4-p2pDist)*.55);
+              const closing = skater.vel.dot(away);
+              if (closing < 0) skater.vel.addScaledVector(away, -1.2*closing);
+              raceCourse.constrain(skater.pos, skater.vel);
+            } else if (!racing &&
               p2pDist < 1.4 &&
               bothGrounded &&
               now - (entry.lastCollisionTime || 0) > 1500
@@ -2305,12 +2543,12 @@
               tilt: skater.tilt,
               isAirborne: skater.isAirborne,
               isBraking: skater.isBraking,
-              score: score,
+              ...(racing ? {raceId} : {score}),
             };
 
             if (isHost) {
               const me = roomPlayers.get(myId);
-              if (me) me.score = score;
+              if (me && !racing) me.score = score;
               broadcastFromHost(statePayload);
             } else if (hostConn && hostConn.open) {
               hostConn.send(statePayload);
@@ -2468,6 +2706,7 @@
       }
 
       let timestampForHud = 0;
+      let frameRequest = 0;
       function animate(timestamp) {
         const dt = Math.min((timestamp - lastTime) / 1000, 0.08);
         lastTime = timestamp;
@@ -2481,7 +2720,7 @@
             trailUploadTime = timestamp;
           }
           renderer.render(scene, camera);
-          requestAnimationFrame(animate);
+          if (gameState === "PLAYING") frameRequest = requestAnimationFrame(animate);
         }
       }
 

@@ -1,0 +1,84 @@
+.mode-picker {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.mode-picker legend { margin: 0 0 7px; padding: 0; }
+.mode-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #627982;
+  border-radius: 4px;
+  background: #0c202d;
+}
+.mode-options label { cursor: pointer; position: relative; }
+.mode-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.mode-options span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 3px 6px;
+  border-radius: 2px;
+  font: 700 1rem/1.1 var(--display);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #c5d5da;
+}
+.mode-options svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mode-options input:checked + span { color: #102835; background: var(--ice); }
+.mode-options input:focus-visible + span { outline: 3px solid #ffcf84; outline-offset: 1px; }
+#race-hud, .race-controls { display: none; }
+#game-container[data-play-mode="race"] :is(#hud,.crystal-controls) { display: none; }
+#game-container[data-play-mode="race"] .race-controls { display: inline; }
+#game-container[data-play-mode="race"]:not(:has(.overlay-screen:not(.hidden))) #race-hud {
+  display: flex;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 10;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: clamp(10px, 2vw, 28px);
+  pointer-events: none;
+}
+.race-board, .race-clock { border-top: 2px solid var(--ice); }
+.race-splits { display: flex; gap: 22px; }
+.race-splits strong, .race-clock strong {
+  display: block;
+  font: 600 clamp(1.45rem, 2.4vw, 2.4rem)/1.1 var(--digits);
+  font-variant-numeric: tabular-nums; color: var(--snow);
+}
+.race-clock { text-align: right; }
+.race-clock-column { display: grid; justify-items: end; gap: 6px; }
+#race-leave { pointer-events: auto; min-height: 32px; font-size: .88rem; padding: 6px 12px; }
+#race-standings { padding: 6px 0 0; margin: 8px 0 0; border-top: 1px solid #526c75; list-style: none; }
+#race-standings li { display: flex; gap: 8px; align-items: center; padding: 2px 0; font-size: .87rem; }
+#race-standings li.me { color: var(--ice); }
+.race-slot, .race-state { font: 700 .84rem/1.4 var(--display); color: #bfd2d4; }
+.race-slot { padding-left: 6px; border-left: 3px solid #688a96; }
+.race-state { margin-left: auto; }
+.race-name { max-width: 13ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#race-cue {
+  position: fixed; top: 30%; left: 50%; transform: translateX(-50%);
+  padding: 0 .22em; text-align: center; color: var(--ice);
+  font: italic 800 clamp(4rem, 11vw, 10rem)/1 var(--display);
+  text-shadow: .025em .035em #123643, 0 0 .1em #163746;
+}
+#race-cue.race-wait {
+  padding: 9px 15px; border-radius: 3px; background: var(--surface); border: 1px solid var(--edge);
+  font-size: clamp(1rem, 3vw, 1.65rem); text-shadow: none;
+}
+.results-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-height: 740px) {
+  .mode-options span { min-height: 29px; }
+}
+@media (max-width: 600px) {
+  .race-splits { gap: 11px; }
+  .race-clock, .race-board { padding: 7px 10px; }
+  #race-standings li { font-size: .75rem; }
+  .results-actions { justify-content: center; }
+}
