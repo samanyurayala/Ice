@@ -1,0 +1,2380 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Frost Glide 3D - Multiplayer Ice Skating</title>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&display=swap");
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        user-select: none;
+      }
+
+      body {
+        background-color: #06121e;
+        color: #ffffff;
+        font-family: "Montserrat", sans-serif;
+        overflow: hidden;
+      }
+
+      #game-container {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+      }
+
+      /* HUD Overlay */
+      #hud {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        padding: 24px 36px;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        pointer-events: none;
+        z-index: 10;
+      }
+
+      .hud-box {
+        background: rgba(10, 28, 48, 0.72);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(135, 224, 253, 0.3);
+        border-radius: 14px;
+        padding: 12px 22px;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      }
+
+      .hud-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 2px;
+        color: #87e0fd;
+        margin-bottom: 6px;
+      }
+
+      .hud-value {
+        font-size: 1.9rem;
+        font-weight: 800;
+        color: #ffffff;
+        text-shadow: 0 0 15px rgba(135, 224, 253, 0.5);
+      }
+
+      /* Live Leaderboard in Top Left */
+      #leaderboard-box {
+        min-width: 230px;
+        max-width: 290px;
+      }
+
+      .lb-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 4px 0;
+        font-size: 0.92rem;
+        font-weight: 600;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        gap: 14px;
+      }
+
+      .lb-row:last-child {
+        border-bottom: none;
+      }
+
+      .lb-row.me {
+        color: #ffd166;
+        font-weight: 800;
+      }
+
+      .lb-name {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .color-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        border: 1px solid rgba(255, 255, 255, 0.6);
+      }
+
+      #trick-feed-container {
+        text-align: center;
+      }
+
+      #trick-feed {
+        font-size: 0.95rem;
+        color: #ffd166;
+        height: 24px;
+        margin-top: 4px;
+        font-weight: 800;
+        text-shadow: 0 0 10px rgba(255, 209, 102, 0.5);
+      }
+
+      /* Floating 3D-to-2D Popups & Player Nametags */
+      #popup-layer {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 12;
+        overflow: hidden;
+      }
+
+      .floating-popup {
+        position: absolute;
+        font-weight: 800;
+        font-size: 1.2rem;
+        transform: translate(-50%, -50%);
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+        animation: floatUp 1s ease-out forwards;
+      }
+
+      .player-nametag {
+        position: absolute;
+        background: rgba(10, 28, 48, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        color: white;
+        font-size: 0.75rem;
+        font-weight: 800;
+        padding: 3px 10px;
+        border-radius: 12px;
+        transform: translate(-50%, -100%);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        letter-spacing: 0.5px;
+        white-space: nowrap;
+      }
+
+      @keyframes floatUp {
+        0% {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(0.8);
+        }
+        20% {
+          transform: translate(-50%, -70%) scale(1.1);
+        }
+        100% {
+          opacity: 0;
+          transform: translate(-50%, -140%) scale(1);
+        }
+      }
+
+      /* Controls Hint */
+      #controls-hint {
+        position: absolute;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(10, 28, 48, 0.6);
+        backdrop-filter: blur(6px);
+        padding: 10px 22px;
+        border-radius: 24px;
+        font-size: 0.8rem;
+        color: #b8e8fc;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        pointer-events: none;
+        z-index: 10;
+        white-space: nowrap;
+      }
+
+      .key {
+        background: rgba(255, 255, 255, 0.18);
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-weight: 600;
+        color: #fff;
+        margin: 0 2px;
+      }
+
+      /* Menus & Multiplayer Lobby */
+      .overlay-screen {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(
+          circle at center,
+          rgba(16, 42, 67, 0.84) 0%,
+          rgba(6, 18, 30, 0.95) 100%
+        );
+        backdrop-filter: blur(10px);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        z-index: 20;
+        text-align: center;
+        transition: opacity 0.35s ease;
+        padding: 20px;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      h1 {
+        font-size: 4rem;
+        font-weight: 800;
+        letter-spacing: 6px;
+        text-transform: uppercase;
+        background: linear-gradient(
+          135deg,
+          #ffffff 0%,
+          #87e0fd 50%,
+          #00b4d8 100%
+        );
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        margin-bottom: 10px;
+        filter: drop-shadow(0 4px 25px rgba(135, 224, 253, 0.45));
+      }
+
+      .subtitle {
+        font-size: 1.02rem;
+        color: #bde0fe;
+        margin-bottom: 26px;
+        max-width: 580px;
+        line-height: 1.5;
+      }
+
+      .lobby-panel {
+        background: rgba(10, 28, 48, 0.78);
+        border: 1px solid rgba(135, 224, 253, 0.3);
+        border-radius: 22px;
+        padding: 30px 36px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        width: 520px;
+        max-width: 95vw;
+        box-shadow: 0 15px 45px rgba(0, 0, 0, 0.55);
+      }
+
+      .input-group {
+        display: flex;
+        flex-direction: column;
+        text-align: left;
+        gap: 6px;
+      }
+
+      .text-input {
+        width: 100%;
+        min-width: 0;
+        background: rgba(255, 255, 255, 0.08);
+        border: 2px solid rgba(135, 224, 253, 0.35);
+        border-radius: 50px;
+        padding: 12px 20px;
+        color: #ffffff;
+        font-family: "Montserrat", sans-serif;
+        font-size: 1rem;
+        font-weight: 700;
+        outline: none;
+        user-select: text;
+      }
+
+      .text-input:focus {
+        border-color: #00b4d8;
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .btn {
+        background: linear-gradient(135deg, #00b4d8 0%, #0077b6 100%);
+        color: white;
+        border: none;
+        padding: 14px 28px;
+        font-size: 1rem;
+        font-weight: 800;
+        font-family: "Montserrat", sans-serif;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        border-radius: 50px;
+        cursor: pointer;
+        box-shadow: 0 8px 24px rgba(0, 180, 216, 0.4);
+        transition: all 0.2s ease;
+        flex-shrink: 0;
+      }
+
+      .btn:hover:not(:disabled) {
+        transform: translateY(-2px) scale(1.02);
+        box-shadow: 0 12px 32px rgba(0, 180, 216, 0.65);
+      }
+
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .btn-secondary {
+        background: linear-gradient(135deg, #ff4d6d 0%, #c9184a 100%);
+        box-shadow: 0 8px 24px rgba(255, 77, 109, 0.35);
+      }
+
+      .btn-secondary:hover:not(:disabled) {
+        box-shadow: 0 12px 32px rgba(255, 77, 109, 0.6);
+      }
+
+      .btn-success {
+        background: linear-gradient(135deg, #06d6a0 0%, #048a81 100%);
+        box-shadow: 0 8px 24px rgba(6, 214, 160, 0.35);
+      }
+
+      .btn-success:hover:not(:disabled) {
+        box-shadow: 0 12px 32px rgba(6, 214, 160, 0.6);
+      }
+
+      .divider {
+        display: flex;
+        align-items: center;
+        color: #87e0fd;
+        font-size: 0.75rem;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+        opacity: 0.75;
+        margin: 2px 0;
+      }
+      .divider::before,
+      .divider::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: rgba(135, 224, 253, 0.25);
+        margin: 0 12px;
+      }
+
+      .join-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+      }
+
+      #room-input {
+        flex: 1;
+        min-width: 0;
+        text-align: center;
+        letter-spacing: 4px;
+        text-transform: uppercase;
+        font-size: 1.1rem;
+      }
+
+      #room-input::placeholder {
+        letter-spacing: 1px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: rgba(189, 224, 254, 0.5);
+      }
+
+      #lobby-status {
+        font-size: 0.88rem;
+        color: #ffd166;
+        font-weight: 600;
+        min-height: 20px;
+      }
+
+      /* Waiting Room Player List */
+      .room-code-badge {
+        font-size: 2.3rem;
+        font-weight: 800;
+        letter-spacing: 6px;
+        color: #ffd166;
+        background: rgba(255, 209, 102, 0.12);
+        border: 1px dashed #ffd166;
+        padding: 10px 24px;
+        border-radius: 12px;
+        user-select: all;
+      }
+
+      .roster-list {
+        background: rgba(0, 0, 0, 0.25);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 14px;
+        padding: 12px 18px;
+        max-height: 220px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        text-align: left;
+      }
+
+      .roster-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.95rem;
+        font-weight: 600;
+        padding: 6px 10px;
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 8px;
+      }
+
+      .host-badge {
+        font-size: 0.7rem;
+        background: #ffd166;
+        color: #06121e;
+        padding: 2px 8px;
+        border-radius: 10px;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      /* Game Over Podium */
+      .final-leaderboard {
+        width: 460px;
+        max-width: 92vw;
+        background: rgba(10, 28, 48, 0.78);
+        border: 1px solid rgba(135, 224, 253, 0.3);
+        border-radius: 18px;
+        padding: 20px 26px;
+        margin-bottom: 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .final-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 14px;
+        background: rgba(255, 255, 255, 0.06);
+        border-radius: 10px;
+        font-weight: 700;
+        font-size: 1.05rem;
+      }
+
+      .final-row.winner {
+        background: rgba(255, 209, 102, 0.18);
+        border: 1px solid rgba(255, 209, 102, 0.5);
+        color: #ffd166;
+      }
+
+      #sound-toggle {
+        position: absolute;
+        bottom: 20px;
+        right: 24px;
+        background: rgba(10, 28, 48, 0.7);
+        border: 1px solid rgba(135, 224, 253, 0.3);
+        color: #87e0fd;
+        padding: 9px 16px;
+        border-radius: 10px;
+        cursor: pointer;
+        font-family: "Montserrat", sans-serif;
+        font-size: 0.8rem;
+        font-weight: 600;
+        z-index: 30;
+      }
+    </style>
+    <!-- Three.js & PeerJS (WebRTC Multiplayer) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  </head>
+  <body>
+    <div id="game-container">
+      <!-- 2D Popups & Player Nametags projected from 3D world -->
+      <div id="popup-layer"></div>
+
+      <!-- HUD -->
+      <div id="hud">
+        <div class="hud-box" id="leaderboard-box">
+          <div class="hud-label" id="lb-header">Leaderboard</div>
+          <div id="leaderboard-list"></div>
+        </div>
+
+        <div class="hud-box" id="trick-feed-container">
+          <div class="hud-label">Recent Action</div>
+          <div id="trick-feed"></div>
+        </div>
+
+        <div class="hud-box">
+          <div class="hud-label">Time Left</div>
+          <div class="hud-value" id="time-display">60</div>
+        </div>
+      </div>
+
+      <div id="controls-hint">
+        <span class="key">W</span>/<span class="key">↑</span> Push Forward
+        &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> /
+        <span class="key">←</span><span class="key">→</span> Carve &amp; Spin
+        &nbsp;|&nbsp; <span class="key">SPACE</span> Jump &nbsp;|&nbsp;
+        <span class="key">SHIFT</span> Hockey Stop
+      </div>
+
+      <button id="sound-toggle">Sound: ON</button>
+
+      <!-- Main Title & Entry Screen -->
+      <div id="start-screen" class="overlay-screen">
+        <h1>Frost Glide 3D</h1>
+        <p class="subtitle">
+          Carve across the frozen lake solo or host a room for up to 8 players!
+        </p>
+
+        <div class="lobby-panel">
+          <div class="input-group">
+            <div class="hud-label">Your Skater Name</div>
+            <input
+              type="text"
+              id="player-name-input"
+              class="text-input"
+              maxlength="14"
+              placeholder="Enter your name"
+            />
+          </div>
+
+          <button class="btn" id="solo-btn">Solo Skate</button>
+
+          <div class="divider">Multiplayer Room (Up to 8 Players)</div>
+
+          <button class="btn btn-secondary" id="host-btn">Create Room</button>
+
+          <div class="join-row">
+            <input
+              type="text"
+              id="room-input"
+              class="text-input"
+              maxlength="4"
+              placeholder="CODE"
+            />
+            <button class="btn" id="join-btn">Join Room</button>
+          </div>
+
+          <div id="lobby-status"></div>
+        </div>
+      </div>
+
+      <!-- Multiplayer Waiting Room Screen -->
+      <div id="waiting-room-screen" class="overlay-screen hidden">
+        <h1>Rink Lobby</h1>
+        <p class="subtitle" id="waiting-subtitle">
+          Share the room code so friends can join the ice!
+        </p>
+
+        <div class="lobby-panel">
+          <div>
+            <div class="hud-label">Room Code</div>
+            <div class="room-code-badge" id="room-code-display">----</div>
+          </div>
+
+          <div class="hud-label" id="player-count-label">
+            Skaters in Room (1 / 8)
+          </div>
+          <div class="roster-list" id="roster-list"></div>
+
+          <button class="btn btn-success hidden" id="host-start-match-btn">
+            Start Game
+          </button>
+          <div
+            id="guest-wait-msg"
+            class="hud-label"
+            style="color: #ffd166; margin-top: 4px"
+          >
+            Waiting for host to start the game...
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Screen -->
+      <div id="gameover-screen" class="overlay-screen hidden">
+        <h1 id="gameover-title">Session Over</h1>
+        <p class="subtitle" id="gameover-subtitle">
+          Night has fallen over the alpine rink.
+        </p>
+        <div class="final-leaderboard" id="final-leaderboard"></div>
+        <button class="btn" id="restart-btn">Play Again</button>
+      </div>
+    </div>
+
+    <script>
+      /**
+       * PROCEDURAL WEB AUDIO ENGINE
+       */
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+          this.scrapeGain = null;
+          this.scrapeFilter = null;
+        }
+
+        init() {
+          if (this.ctx) return;
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioContext();
+
+          const bufferSize = this.ctx.sampleRate * 2;
+          const noiseBuffer = this.ctx.createBuffer(
+            1,
+            bufferSize,
+            this.ctx.sampleRate,
+          );
+          const output = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++)
+            output[i] = Math.random() * 2 - 1;
+
+          const whiteNoise = this.ctx.createBufferSource();
+          whiteNoise.buffer = noiseBuffer;
+          whiteNoise.loop = true;
+
+          this.scrapeFilter = this.ctx.createBiquadFilter();
+          this.scrapeFilter.type = "bandpass";
+          this.scrapeFilter.frequency.value = 1200;
+          this.scrapeFilter.Q.value = 3.5;
+
+          this.scrapeGain = this.ctx.createGain();
+          this.scrapeGain.gain.value = 0;
+
+          whiteNoise.connect(this.scrapeFilter);
+          this.scrapeFilter.connect(this.scrapeGain);
+          this.scrapeGain.connect(this.ctx.destination);
+          whiteNoise.start(0);
+        }
+
+        updateScrape(speed, isAirborne, isBraking) {
+          if (!this.ctx || !this.enabled) {
+            if (this.scrapeGain)
+              this.scrapeGain.gain.setTargetAtTime(
+                0,
+                this.ctx.currentTime,
+                0.05,
+              );
+            return;
+          }
+          if (isAirborne || speed < 1.0) {
+            this.scrapeGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+            return;
+          }
+          const norm = Math.min(speed / 28, 1);
+          const volume = isBraking ? norm * 0.25 : norm * 0.08;
+          const freq = isBraking ? 2100 + norm * 1200 : 850 + norm * 1400;
+
+          this.scrapeGain.gain.setTargetAtTime(
+            volume,
+            this.ctx.currentTime,
+            0.05,
+          );
+          this.scrapeFilter.frequency.setTargetAtTime(
+            freq,
+            this.ctx.currentTime,
+            0.05,
+          );
+        }
+
+        playCrystal() {
+          if (!this.ctx || !this.enabled) return;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = "sine";
+          const baseFreq = 523.25;
+          const scale = [1, 1.25, 1.5, 2];
+          const note = scale[Math.floor(Math.random() * scale.length)];
+          const freq = baseFreq * note;
+
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(
+            freq * 1.5,
+            this.ctx.currentTime + 0.15,
+          );
+
+          gain.gain.setValueAtTime(0.15, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(
+            0.001,
+            this.ctx.currentTime + 0.3,
+          );
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + 0.3);
+        }
+
+        playJump() {
+          if (!this.ctx || !this.enabled) return;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(190, this.ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(
+            440,
+            this.ctx.currentTime + 0.22,
+          );
+
+          gain.gain.setValueAtTime(0.16, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(
+            0.001,
+            this.ctx.currentTime + 0.25,
+          );
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + 0.25);
+        }
+
+        playLand(success) {
+          if (!this.ctx || !this.enabled) return;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = success ? "sine" : "sawtooth";
+          osc.frequency.setValueAtTime(
+            success ? 320 : 120,
+            this.ctx.currentTime,
+          );
+          osc.frequency.exponentialRampToValueAtTime(
+            success ? 640 : 45,
+            this.ctx.currentTime + 0.22,
+          );
+
+          gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(
+            0.001,
+            this.ctx.currentTime + 0.25,
+          );
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + 0.25);
+        }
+      }
+
+      const sound = new SoundEngine();
+
+      /**
+       * THREE.JS SCENE SETUP
+       */
+      const container = document.getElementById("game-container");
+      const popupLayer = document.getElementById("popup-layer");
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x09192b);
+      scene.fog = new THREE.FogExp2(0x09192b, 0.0075);
+
+      const camera = new THREE.PerspectiveCamera(
+        60,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        300,
+      );
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.insertBefore(renderer.domElement, popupLayer);
+
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // Lighting
+      const ambientLight = new THREE.AmbientLight(0x8ecae6, 0.65);
+      scene.add(ambientLight);
+
+      const moonLight = new THREE.DirectionalLight(0xdbeafe, 1.1);
+      moonLight.position.set(45, 75, 40);
+      moonLight.castShadow = true;
+      moonLight.shadow.mapSize.width = 2048;
+      moonLight.shadow.mapSize.height = 2048;
+      const d = 85;
+      moonLight.shadow.camera.left = -d;
+      moonLight.shadow.camera.right = d;
+      moonLight.shadow.camera.top = d;
+      moonLight.shadow.camera.bottom = -d;
+      moonLight.shadow.camera.near = 10;
+      moonLight.shadow.camera.far = 180;
+      scene.add(moonLight);
+
+      const moonMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(8, 24, 24),
+        new THREE.MeshBasicMaterial({ color: 0xfff3b0 }),
+      );
+      moonMesh.position.set(70, 85, -110);
+      scene.add(moonMesh);
+
+      /**
+       * ICE RINK WITH DYNAMIC CARVING TEXTURE
+       */
+      const RINK_RADIUS = 72;
+      const trailCanvas = document.createElement("canvas");
+      trailCanvas.width = 1024;
+      trailCanvas.height = 1024;
+      const trailCtx = trailCanvas.getContext("2d");
+
+      function resetIceTexture() {
+        trailCtx.fillStyle = "#184e77";
+        trailCtx.fillRect(0, 0, 1024, 1024);
+
+        trailCtx.strokeStyle = "rgba(144, 224, 239, 0.25)";
+        trailCtx.lineWidth = 4;
+        trailCtx.beginPath();
+        trailCtx.arc(512, 512, 120, 0, Math.PI * 2);
+        trailCtx.stroke();
+
+        trailCtx.beginPath();
+        trailCtx.arc(512, 512, 340, 0, Math.PI * 2);
+        trailCtx.stroke();
+      }
+      resetIceTexture();
+
+      const iceTexture = new THREE.CanvasTexture(trailCanvas);
+      iceTexture.anisotropy = 4;
+
+      const iceMesh = new THREE.Mesh(
+        new THREE.CircleGeometry(RINK_RADIUS, 64),
+        new THREE.MeshStandardMaterial({
+          map: iceTexture,
+          roughness: 0.18,
+          metalness: 0.25,
+        }),
+      );
+      iceMesh.rotation.x = -Math.PI / 2;
+      iceMesh.receiveShadow = true;
+      scene.add(iceMesh);
+
+      const snowRing = new THREE.Mesh(
+        new THREE.RingGeometry(RINK_RADIUS - 0.5, RINK_RADIUS + 60, 64),
+        new THREE.MeshStandardMaterial({ color: 0xe0fbfc, roughness: 0.9 }),
+      );
+      snowRing.rotation.x = -Math.PI / 2;
+      snowRing.position.y = 0.05;
+      snowRing.receiveShadow = true;
+      scene.add(snowRing);
+
+      const rimMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(RINK_RADIUS, 1.3, 12, 72),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }),
+      );
+      rimMesh.rotation.x = Math.PI / 2;
+      rimMesh.position.y = 0.4;
+      rimMesh.receiveShadow = true;
+      scene.add(rimMesh);
+
+      function createPineTree(x, z, scale) {
+        const treeGroup = new THREE.Group();
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3d2817 });
+        const leavesMat = new THREE.MeshStandardMaterial({
+          color: 0x1b4332,
+          roughness: 0.8,
+        });
+        const snowMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.6,
+        });
+
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.4, 0.6, 2.5, 8),
+          trunkMat,
+        );
+        trunk.position.y = 1.25;
+        trunk.castShadow = true;
+        treeGroup.add(trunk);
+
+        for (let i = 0; i < 3; i++) {
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(2.6 - i * 0.6, 3.5, 8),
+            leavesMat,
+          );
+          cone.position.y = 3.2 + i * 2.0;
+          cone.castShadow = true;
+          treeGroup.add(cone);
+
+          const snowCap = new THREE.Mesh(
+            new THREE.ConeGeometry(2.0 - i * 0.5, 1.4, 8),
+            snowMat,
+          );
+          snowCap.position.y = 4.25 + i * 2.0;
+          treeGroup.add(snowCap);
+        }
+
+        treeGroup.position.set(x, 0, z);
+        treeGroup.scale.setScalar(scale);
+        scene.add(treeGroup);
+      }
+
+      for (let i = 0; i < 42; i++) {
+        const angle = (i / 42) * Math.PI * 2 + Math.random() * 0.1;
+        const dist = RINK_RADIUS + 5 + Math.random() * 25;
+        createPineTree(
+          Math.cos(angle) * dist,
+          Math.sin(angle) * dist,
+          0.8 + Math.random() * 0.9,
+        );
+      }
+
+      /**
+       * 8 DISTINCT SKATER OUTFIT COLORS & CHARACTER BUILDER
+       */
+      const SKATER_PALETTE = [
+        { coat: 0x00b4d8, hat: 0xffd166, css: "#00b4d8" }, // Cyan / Gold
+        { coat: 0xff4d6d, hat: 0x06d6a0, css: "#ff4d6d" }, // Coral Red / Mint
+        { coat: 0x06d6a0, hat: 0xffd166, css: "#06d6a0" }, // Emerald / Gold
+        { coat: 0x9b5de5, hat: 0x00f5d4, css: "#9b5de5" }, // Purple / Aqua
+        { coat: 0xf77f00, hat: 0xffffff, css: "#f77f00" }, // Tangerine / White
+        { coat: 0xf15bb5, hat: 0xfee440, css: "#f15bb5" }, // Magenta / Yellow
+        { coat: 0x3a86ff, hat: 0xffbe0b, css: "#3a86ff" }, // Royal Blue / Amber
+        { coat: 0x8ac926, hat: 0xff595e, css: "#8ac926" }, // Lime / Crimson
+      ];
+
+      function buildSkaterCharacter(colorIndex) {
+        const palette = SKATER_PALETTE[colorIndex % SKATER_PALETTE.length];
+        const group = new THREE.Group();
+        const body = new THREE.Group();
+        group.add(body);
+
+        const bladeMat = new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          metalness: 0.9,
+          roughness: 0.1,
+        });
+        const bootMat = new THREE.MeshStandardMaterial({ color: 0x1d3557 });
+
+        [-0.35, 0.35].forEach((offsetX) => {
+          const blade = new THREE.Mesh(
+            new THREE.BoxGeometry(0.08, 0.18, 1.1),
+            bladeMat,
+          );
+          blade.position.set(offsetX, 0.09, 0);
+          body.add(blade);
+
+          const boot = new THREE.Mesh(
+            new THREE.BoxGeometry(0.24, 0.32, 0.65),
+            bootMat,
+          );
+          boot.position.set(offsetX, 0.32, -0.05);
+          boot.castShadow = true;
+          body.add(boot);
+        });
+
+        const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+        [-0.28, 0.28].forEach((offsetX) => {
+          const leg = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.12, 0.95, 10),
+            pantsMat,
+          );
+          leg.position.set(offsetX, 0.9, 0);
+          leg.castShadow = true;
+          body.add(leg);
+        });
+
+        const coatMat = new THREE.MeshStandardMaterial({
+          color: palette.coat,
+          roughness: 0.5,
+        });
+        const torso = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.44, 1.15, 12),
+          coatMat,
+        );
+        torso.position.y = 1.85;
+        torso.castShadow = true;
+        body.add(torso);
+
+        [-0.48, 0.48].forEach((offsetX, idx) => {
+          const arm = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.1, 0.1, 0.85, 8),
+            coatMat,
+          );
+          arm.position.set(offsetX, 1.82, 0);
+          arm.rotation.z = idx === 0 ? -0.22 : 0.22;
+          arm.castShadow = true;
+          body.add(arm);
+        });
+
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xffcdb2 });
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.32, 16, 16),
+          skinMat,
+        );
+        head.position.y = 2.72;
+        head.castShadow = true;
+        body.add(head);
+
+        const hatMat = new THREE.MeshStandardMaterial({ color: palette.hat });
+        const beanie = new THREE.Mesh(
+          new THREE.SphereGeometry(
+            0.34,
+            16,
+            12,
+            0,
+            Math.PI * 2,
+            0,
+            Math.PI * 0.55,
+          ),
+          hatMat,
+        );
+        beanie.position.y = 2.75;
+        body.add(beanie);
+
+        const pomPom = new THREE.Mesh(
+          new THREE.SphereGeometry(0.12, 10, 10),
+          new THREE.MeshStandardMaterial({ color: 0xffffff }),
+        );
+        pomPom.position.set(0, 3.12, -0.05);
+        body.add(pomPom);
+
+        const shadow = new THREE.Mesh(
+          new THREE.CircleGeometry(0.85, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0x040d17,
+            transparent: true,
+            opacity: 0.45,
+          }),
+        );
+        shadow.rotation.x = -Math.PI / 2;
+        shadow.position.y = 0.03;
+
+        return { group, body, shadow, palette };
+      }
+
+      let localRig = buildSkaterCharacter(0);
+      scene.add(localRig.group);
+      scene.add(localRig.shadow);
+
+      function rebuildLocalRig(colorIndex) {
+        scene.remove(localRig.group);
+        scene.remove(localRig.shadow);
+        localRig = buildSkaterCharacter(colorIndex);
+        scene.add(localRig.group);
+        scene.add(localRig.shadow);
+      }
+
+      /**
+       * GAME & MULTIPLAYER STATE (UP TO 8 PLAYERS)
+       */
+      const MAX_PLAYERS = 8;
+      let gameState = "MENU";
+      let isMultiplayer = false;
+      let isHost = false;
+      let myId = "local";
+      let myName =
+        localStorage.getItem("frostGlideName") ||
+        "Skater" + Math.floor(100 + Math.random() * 900);
+      let myColorIndex = 0;
+
+      let peer = null;
+      let hostConn = null;
+      const guestConns = new Map();
+      const roomPlayers = new Map();
+      const remoteSkaters = new Map();
+
+      let netSendTimer = 0;
+      let score = 0;
+      let bestScore = localStorage.getItem("frostGlide3DBest") || 0;
+      let timeLeft = 60;
+      let lastTime = 0;
+      let screenShake = 0;
+
+      const skater = {
+        pos: new THREE.Vector3(0, 0, 0),
+        vel: new THREE.Vector3(0, 0, 0),
+        heading: 0,
+        spinAngle: 0,
+        totalAirSpin: 0,
+        tilt: 0,
+        isAirborne: false,
+        isBraking: false,
+        prevLeftUV: null,
+        prevRightUV: null,
+      };
+
+      let crystals = [];
+      let crystalIdCounter = 0;
+      let obstacles = [];
+      let particles = [];
+
+      // Ambient 3D Snowfall
+      const snowCount = 600;
+      const snowGeo = new THREE.BufferGeometry();
+      const snowPositions = new Float32Array(snowCount * 3);
+      for (let i = 0; i < snowCount; i++) {
+        snowPositions[i * 3] = (Math.random() - 0.5) * 180;
+        snowPositions[i * 3 + 1] = Math.random() * 45;
+        snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 180;
+      }
+      snowGeo.setAttribute(
+        "position",
+        new THREE.BufferAttribute(snowPositions, 3),
+      );
+      const snowParticles = new THREE.Points(
+        snowGeo,
+        new THREE.PointsMaterial({
+          color: 0xffffff,
+          size: 0.35,
+          transparent: true,
+          opacity: 0.75,
+        }),
+      );
+      scene.add(snowParticles);
+
+      /**
+       * UI & POPUP HELPERS
+       */
+      const playerNameInput = document.getElementById("player-name-input");
+      playerNameInput.value = myName;
+      playerNameInput.addEventListener("input", () => {
+        const cleaned = playerNameInput.value.trim();
+        myName = cleaned || "Skater";
+        localStorage.setItem("frostGlideName", myName);
+      });
+
+      const leaderboardListEl = document.getElementById("leaderboard-list");
+      const lbHeaderEl = document.getElementById("lb-header");
+      const timeEl = document.getElementById("time-display");
+      const trickFeedEl = document.getElementById("trick-feed");
+      const startScreen = document.getElementById("start-screen");
+      const waitingRoomScreen = document.getElementById("waiting-room-screen");
+      const gameoverScreen = document.getElementById("gameover-screen");
+      const finalLeaderboardEl = document.getElementById("final-leaderboard");
+      const soundToggleBtn = document.getElementById("sound-toggle");
+      const lobbyStatus = document.getElementById("lobby-status");
+
+      soundToggleBtn.addEventListener("click", () => {
+        sound.enabled = !sound.enabled;
+        soundToggleBtn.textContent = `Sound: ${sound.enabled ? "ON" : "OFF"}`;
+      });
+
+      function escapeHtml(str) {
+        return str.replace(
+          /[&<>"']/g,
+          (m) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[m],
+        );
+      }
+
+      function updateLiveLeaderboard() {
+        if (!isMultiplayer) {
+          lbHeaderEl.textContent = "Score";
+          leaderboardListEl.innerHTML = `
+            <div class="lb-row me">
+                <span class="lb-name"><span class="color-dot" style="background:${SKATER_PALETTE[0].css}"></span>${escapeHtml(myName)}</span>
+                <span>${Math.floor(score)}</span>
+            </div>
+        `;
+          return;
+        }
+
+        lbHeaderEl.textContent = "Leaderboard";
+        const entries = [];
+        roomPlayers.forEach((p, id) => {
+          entries.push({
+            id,
+            name: id === myId ? myName : p.name,
+            score: id === myId ? score : p.score || 0,
+            colorCss: SKATER_PALETTE[p.colorIndex % SKATER_PALETTE.length].css,
+            isMe: id === myId,
+          });
+        });
+
+        entries.sort((a, b) => b.score - a.score);
+
+        leaderboardListEl.innerHTML = entries
+          .map(
+            (e, idx) => `
+        <div class="lb-row ${e.isMe ? "me" : ""}">
+            <span class="lb-name">
+                <span>${idx + 1}.</span>
+                <span class="color-dot" style="background:${e.colorCss}"></span>
+                <span>${escapeHtml(e.name)}</span>
+            </span>
+            <span>${Math.floor(e.score)}</span>
+        </div>
+    `,
+          )
+          .join("");
+      }
+
+      function renderWaitingRoomRoster() {
+        const rosterEl = document.getElementById("roster-list");
+        const countLabel = document.getElementById("player-count-label");
+        countLabel.textContent = `Skaters in Room (${roomPlayers.size} / ${MAX_PLAYERS})`;
+
+        let html = "";
+        roomPlayers.forEach((p, id) => {
+          const cssColor =
+            SKATER_PALETTE[p.colorIndex % SKATER_PALETTE.length].css;
+          const isMe = id === myId;
+          html += `
+            <div class="roster-item">
+                <span style="display:flex; align-items:center; gap:10px;">
+                    <span class="color-dot" style="background:${cssColor}"></span>
+                    <span>${escapeHtml(p.name)} ${isMe ? "(You)" : ""}</span>
+                </span>
+                ${p.isHost ? '<span class="host-badge">Host</span>' : ""}
+            </div>
+        `;
+        });
+        rosterEl.innerHTML = html;
+      }
+
+      function spawn3DPopup(worldPos, text, color) {
+        const projected = worldPos.clone().project(camera);
+        if (projected.z > 1) return;
+
+        const x = (projected.x * 0.5 + 0.5) * window.innerWidth;
+        const y = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+
+        const el = document.createElement("div");
+        el.className = "floating-popup";
+        el.textContent = text;
+        el.style.left = `${x}px`;
+        el.style.top = `${y}px`;
+        el.style.color = color;
+        popupLayer.appendChild(el);
+        setTimeout(() => el.remove(), 1000);
+      }
+
+      /**
+       * MULTIPLAYER NETWORKING (PeerJS Star Topology)
+       */
+      const ROOM_PREFIX = "frost-glide-3d-v2-";
+
+      function generateRoomCode() {
+        const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        let code = "";
+        for (let i = 0; i < 4; i++)
+          code += chars[Math.floor(Math.random() * chars.length)];
+        return code;
+      }
+
+      function sanitizeName() {
+        const raw = playerNameInput.value.trim();
+        myName = raw
+          ? raw.slice(0, 14)
+          : "Skater" + Math.floor(100 + Math.random() * 900);
+        playerNameInput.value = myName;
+        localStorage.setItem("frostGlideName", myName);
+      }
+
+      function broadcastFromHost(msg, excludePeerId = null) {
+        guestConns.forEach((connection, peerId) => {
+          if (peerId !== excludePeerId && connection.open) {
+            connection.send(msg);
+          }
+        });
+      }
+
+      function getNextAvailableColorIndex() {
+        const used = new Set();
+        roomPlayers.forEach((p) => used.add(p.colorIndex));
+        for (let i = 0; i < MAX_PLAYERS; i++) {
+          if (!used.has(i)) return i;
+        }
+        return roomPlayers.size % MAX_PLAYERS;
+      }
+
+      function syncRosterToAll() {
+        const list = Array.from(roomPlayers.values());
+        renderWaitingRoomRoster();
+        broadcastFromHost({ type: "ROSTER_UPDATE", players: list });
+      }
+
+      // HOST CREATES ROOM
+      document.getElementById("host-btn").addEventListener("click", () => {
+        sanitizeName();
+        if (peer) peer.destroy();
+
+        const code = generateRoomCode();
+        document.getElementById("host-btn").disabled = true;
+        document.getElementById("join-btn").disabled = true;
+        lobbyStatus.textContent = "Creating room...";
+
+        peer = new Peer(ROOM_PREFIX + code);
+
+        peer.on("open", (id) => {
+          isHost = true;
+          isMultiplayer = true;
+          myId = id;
+          myColorIndex = 0;
+
+          roomPlayers.clear();
+          roomPlayers.set(myId, {
+            id: myId,
+            name: myName,
+            colorIndex: myColorIndex,
+            isHost: true,
+            score: 0,
+          });
+
+          startScreen.classList.add("hidden");
+          waitingRoomScreen.classList.remove("hidden");
+          document.getElementById("room-code-display").textContent = code;
+          document
+            .getElementById("host-start-match-btn")
+            .classList.remove("hidden");
+          document.getElementById("guest-wait-msg").classList.add("hidden");
+          renderWaitingRoomRoster();
+        });
+
+        peer.on("connection", (connection) => {
+          if (roomPlayers.size >= MAX_PLAYERS) {
+            connection.on("open", () => {
+              connection.send({ type: "ROOM_FULL" });
+              setTimeout(() => connection.close(), 200);
+            });
+            return;
+          }
+
+          guestConns.set(connection.peer, connection);
+
+          connection.on("data", (data) => {
+            if (data.type === "JOIN_REQUEST") {
+              const assignedColor = getNextAvailableColorIndex();
+              const cleanGuestName =
+                (data.name || "Skater").trim().slice(0, 14) || "Skater";
+
+              roomPlayers.set(connection.peer, {
+                id: connection.peer,
+                name: cleanGuestName,
+                colorIndex: assignedColor,
+                isHost: false,
+                score: 0,
+              });
+
+              syncRosterToAll();
+            } else if (data.type === "PLAYER_STATE") {
+              const p = roomPlayers.get(connection.peer);
+              if (p) p.score = data.score;
+              applyRemotePlayerState(connection.peer, data);
+              broadcastFromHost(
+                { ...data, id: connection.peer },
+                connection.peer,
+              );
+            } else if (data.type === "CRYSTAL_TAKEN") {
+              removeCrystalById(data.id);
+              if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
+              broadcastFromHost(data, connection.peer);
+            } else if (data.type === "PLAYER_COLLISION") {
+              broadcastFromHost(data, connection.peer);
+            }
+          });
+
+          connection.on("close", () => {
+            guestConns.delete(connection.peer);
+            roomPlayers.delete(connection.peer);
+            removeRemoteSkater(connection.peer);
+            if (gameState === "MENU") {
+              syncRosterToAll();
+            } else {
+              broadcastFromHost({ type: "PLAYER_LEFT", id: connection.peer });
+              updateLiveLeaderboard();
+            }
+          });
+        });
+
+        peer.on("error", (err) => {
+          lobbyStatus.textContent = "Connection error: " + err.type;
+          document.getElementById("host-btn").disabled = false;
+          document.getElementById("join-btn").disabled = false;
+        });
+      });
+
+      // GUEST JOINS ROOM
+      document.getElementById("join-btn").addEventListener("click", () => {
+        sanitizeName();
+        const code = document
+          .getElementById("room-input")
+          .value.trim()
+          .toUpperCase();
+        if (code.length !== 4) {
+          lobbyStatus.textContent = "Please enter a 4-character room code.";
+          return;
+        }
+
+        if (peer) peer.destroy();
+        document.getElementById("host-btn").disabled = true;
+        document.getElementById("join-btn").disabled = true;
+        lobbyStatus.textContent = `Connecting to room ${code}...`;
+
+        peer = new Peer();
+        peer.on("open", (id) => {
+          isHost = false;
+          isMultiplayer = true;
+          myId = id;
+
+          hostConn = peer.connect(ROOM_PREFIX + code, { reliable: true });
+
+          hostConn.on("open", () => {
+            hostConn.send({ type: "JOIN_REQUEST", name: myName });
+            startScreen.classList.add("hidden");
+            waitingRoomScreen.classList.remove("hidden");
+            document.getElementById("room-code-display").textContent = code;
+            document
+              .getElementById("host-start-match-btn")
+              .classList.add("hidden");
+            document
+              .getElementById("guest-wait-msg")
+              .classList.remove("hidden");
+          });
+
+          hostConn.on("data", (data) => {
+            if (data.type === "ROOM_FULL") {
+              waitingRoomScreen.classList.add("hidden");
+              startScreen.classList.remove("hidden");
+              lobbyStatus.textContent = "That room is full (max 8 players).";
+              document.getElementById("host-btn").disabled = false;
+              document.getElementById("join-btn").disabled = false;
+            } else if (data.type === "ROSTER_UPDATE") {
+              roomPlayers.clear();
+              data.players.forEach((p) => {
+                roomPlayers.set(p.id, p);
+                if (p.id === myId) myColorIndex = p.colorIndex;
+              });
+              renderWaitingRoomRoster();
+            } else if (data.type === "INIT_MATCH") {
+              data.players.forEach((p) => {
+                roomPlayers.set(p.id, p);
+                if (p.id === myId) myColorIndex = p.colorIndex;
+              });
+              startMultiplayerMatch(data.obstacles, data.crystals);
+            } else if (data.type === "PLAYER_STATE") {
+              const p = roomPlayers.get(data.id);
+              if (p) p.score = data.score;
+              applyRemotePlayerState(data.id, data);
+            } else if (data.type === "CRYSTAL_TAKEN") {
+              removeCrystalById(data.id);
+              if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
+            } else if (data.type === "PLAYER_COLLISION") {
+              handleRemotePlayerCollision(data.idA, data.idB);
+            } else if (data.type === "PLAYER_LEFT") {
+              roomPlayers.delete(data.id);
+              removeRemoteSkater(data.id);
+              updateLiveLeaderboard();
+            } else if (data.type === "RETURN_TO_LOBBY") {
+              gameoverScreen.classList.add("hidden");
+              waitingRoomScreen.classList.remove("hidden");
+              renderWaitingRoomRoster();
+            }
+          });
+
+          hostConn.on("close", () => {
+            alert("Host disconnected from the room.");
+            location.reload();
+          });
+        });
+
+        peer.on("error", () => {
+          lobbyStatus.textContent = `Could not find room "${code}". Check the code and try again.`;
+          document.getElementById("host-btn").disabled = false;
+          document.getElementById("join-btn").disabled = false;
+        });
+      });
+
+      document
+        .getElementById("host-start-match-btn")
+        .addEventListener("click", () => {
+          if (!isHost) return;
+          launchHostMatch();
+        });
+
+      function launchHostMatch() {
+        roomPlayers.forEach((p) => {
+          p.score = 0;
+        });
+        const obstacleData = generateObstacleData(16);
+
+        // Scale gems count relative to player count (balanced scaling: base 10 + 2 per extra player, capped at 18)
+        const playerCount = Math.max(1, roomPlayers.size);
+        const gemCount = Math.min(18, 9 + playerCount * 2);
+
+        const crystalData = [];
+        for (let i = 0; i < gemCount; i++)
+          crystalData.push(generateCrystalData());
+
+        const playerList = Array.from(roomPlayers.values());
+        broadcastFromHost({
+          type: "INIT_MATCH",
+          obstacles: obstacleData,
+          crystals: crystalData,
+          players: playerList,
+        });
+
+        startMultiplayerMatch(obstacleData, crystalData);
+      }
+
+      /**
+       * REMOTE SKATER MANAGEMENT
+       */
+      function ensureRemoteSkater(peerId) {
+        if (remoteSkaters.has(peerId)) return remoteSkaters.get(peerId);
+        const playerInfo = roomPlayers.get(peerId) || {
+          name: "Skater",
+          colorIndex: 1,
+        };
+        const rig = buildSkaterCharacter(playerInfo.colorIndex);
+        scene.add(rig.group);
+        scene.add(rig.shadow);
+
+        const tagEl = document.createElement("div");
+        tagEl.className = "player-nametag";
+        tagEl.textContent = playerInfo.name;
+        tagEl.style.borderColor = rig.palette.css;
+        popupLayer.appendChild(tagEl);
+
+        const entry = {
+          rig,
+          tagEl,
+          pos: new THREE.Vector3(0, 0, 0),
+          targetPos: new THREE.Vector3(0, 0, 0),
+          heading: Math.PI,
+          targetHeading: Math.PI,
+          spinAngle: 0,
+          tilt: 0,
+          isAirborne: false,
+          isBraking: false,
+          prevLeftUV: null,
+          prevRightUV: null,
+          lastCollisionTime: 0,
+        };
+        remoteSkaters.set(peerId, entry);
+        return entry;
+      }
+
+      function removeRemoteSkater(peerId) {
+        const entry = remoteSkaters.get(peerId);
+        if (entry) {
+          scene.remove(entry.rig.group);
+          scene.remove(entry.rig.shadow);
+          entry.tagEl.remove();
+          remoteSkaters.delete(peerId);
+        }
+      }
+
+      function clearAllRemoteSkaters() {
+        remoteSkaters.forEach((_, peerId) => removeRemoteSkater(peerId));
+      }
+
+      function applyRemotePlayerState(peerId, data) {
+        if (peerId === myId) return;
+        const entry = ensureRemoteSkater(peerId);
+        entry.targetPos.set(data.x, data.y, data.z);
+        entry.targetHeading = data.heading;
+        entry.spinAngle = data.spinAngle;
+        entry.tilt = data.tilt;
+        entry.isAirborne = data.isAirborne;
+        entry.isBraking = data.isBraking;
+      }
+
+      function handleRemotePlayerCollision(idA, idB) {
+        if (idA === myId || idB === myId) {
+          score = Math.max(0, score - 150);
+          screenShake = 0.5;
+          sound.playLand(false);
+          spawnIceParticles(skater.pos, 16, 0xff4d6d);
+          spawn3DPopup(
+            skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
+            "-150 COLLISION",
+            "#ff4d6d",
+          );
+          trickFeedEl.textContent = "Collided with another skater! (-150 pts)";
+        }
+      }
+
+      /**
+       * SYNCHRONIZED OBJECT SPAWNING
+       */
+      function generateCrystalData() {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 8 + Math.random() * (RINK_RADIUS - 14);
+        return {
+          id: ++crystalIdCounter,
+          x: Math.cos(angle) * dist,
+          z: Math.sin(angle) * dist,
+          isGolden: Math.random() < 0.22,
+        };
+      }
+
+      function addCrystalFromData(data) {
+        const geo = new THREE.OctahedronGeometry(data.isGolden ? 1.15 : 0.9, 0);
+        const mat = new THREE.MeshStandardMaterial({
+          color: data.isGolden ? 0xffd166 : 0x00f5d4,
+          emissive: data.isGolden ? 0xff9f1c : 0x00bbf9,
+          emissiveIntensity: 0.65,
+          roughness: 0.1,
+          metalness: 0.3,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(data.x, 1.5, data.z);
+        mesh.castShadow = true;
+
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.9, 1.25, 24),
+          new THREE.MeshBasicMaterial({
+            color: data.isGolden ? 0xffd166 : 0x87e0fd,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.5,
+          }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(data.x, 0.04, data.z);
+
+        scene.add(mesh);
+        scene.add(ring);
+
+        crystals.push({
+          id: data.id,
+          mesh,
+          ring,
+          isGolden: data.isGolden,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+
+      function removeCrystalById(id) {
+        const idx = crystals.findIndex((c) => c.id === id);
+        if (idx !== -1) {
+          scene.remove(crystals[idx].mesh);
+          scene.remove(crystals[idx].ring);
+          crystals.splice(idx, 1);
+        }
+      }
+
+      function generateObstacleData(count) {
+        const list = [];
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const dist = 16 + Math.random() * (RINK_RADIUS - 22);
+          list.push({
+            x: Math.cos(angle) * dist,
+            z: Math.sin(angle) * dist,
+            isSnowbank: Math.random() > 0.45,
+            rot: Math.random() * Math.PI,
+          });
+        }
+        return list;
+      }
+
+      function buildObstaclesFromData(dataList) {
+        obstacles.forEach((o) => scene.remove(o.mesh));
+        obstacles = [];
+
+        for (const item of dataList) {
+          let mesh, radius;
+          if (item.isSnowbank) {
+            radius = 2.6;
+            const geo = new THREE.SphereGeometry(
+              radius,
+              16,
+              12,
+              0,
+              Math.PI * 2,
+              0,
+              Math.PI * 0.5,
+            );
+            geo.scale(1, 0.42, 1);
+            const mat = new THREE.MeshStandardMaterial({
+              color: 0xe0fbfc,
+              roughness: 0.85,
+            });
+            mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(item.x, 0, item.z);
+          } else {
+            radius = 2.1;
+            const geo = new THREE.DodecahedronGeometry(radius, 0);
+            const mat = new THREE.MeshStandardMaterial({
+              color: 0x3d5a80,
+              roughness: 0.4,
+              flatShading: true,
+            });
+            mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(item.x, radius * 0.65, item.z);
+            mesh.rotation.set(item.rot, item.rot, 0);
+          }
+
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          scene.add(mesh);
+          obstacles.push({ mesh, radius, isSnowbank: item.isSnowbank });
+        }
+      }
+
+      function spawnIceParticles(pos, count, colorHex) {
+        const geo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+        for (let i = 0; i < count; i++) {
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.copy(pos);
+          mesh.position.y += 0.2;
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 2 + Math.random() * 8;
+          scene.add(mesh);
+
+          particles.push({
+            mesh,
+            vel: new THREE.Vector3(
+              Math.cos(angle) * speed,
+              3 + Math.random() * 6,
+              Math.sin(angle) * speed,
+            ),
+            life: 1.0,
+          });
+        }
+      }
+
+      /**
+       * INPUT HANDLING
+       */
+      const keys = {};
+      window.addEventListener("keydown", (e) => {
+        keys[e.code] = true;
+        if (
+          e.code === "Space" &&
+          gameState === "PLAYING" &&
+          !skater.isAirborne
+        ) {
+          skater.isAirborne = true;
+          skater.vel.y = 14.5;
+          skater.totalAirSpin = 0;
+          skater.prevLeftUV = null;
+          skater.prevRightUV = null;
+          sound.playJump();
+          spawnIceParticles(skater.pos, 14, 0xffffff);
+        }
+      });
+      window.addEventListener("keyup", (e) => {
+        keys[e.code] = false;
+      });
+
+      /**
+       * CARVE SKATE BLADE MARKS INTO THE 3D ICE TEXTURE
+       */
+      function carveSkaterTrails(entity, speed) {
+        if (entity.isAirborne || speed < 1.5) {
+          entity.prevLeftUV = null;
+          entity.prevRightUV = null;
+          return;
+        }
+
+        const perpX = Math.cos(entity.heading);
+        const perpZ = -Math.sin(entity.heading);
+        const offset = 0.35;
+
+        const worldToUV = (wx, wz) => ({
+          u: ((wx / RINK_RADIUS) * 0.5 + 0.5) * 1024,
+          v: ((wz / RINK_RADIUS) * 0.5 + 0.5) * 1024,
+        });
+
+        const leftUV = worldToUV(
+          entity.pos.x + perpX * offset,
+          entity.pos.z + perpZ * offset,
+        );
+        const rightUV = worldToUV(
+          entity.pos.x - perpX * offset,
+          entity.pos.z - perpZ * offset,
+        );
+
+        if (entity.prevLeftUV && entity.prevRightUV) {
+          trailCtx.strokeStyle = entity.isBraking
+            ? "rgba(255, 255, 255, 0.55)"
+            : "rgba(202, 240, 248, 0.25)";
+          trailCtx.lineWidth = entity.isBraking ? 3.5 : 2;
+
+          trailCtx.beginPath();
+          trailCtx.moveTo(entity.prevLeftUV.u, entity.prevLeftUV.v);
+          trailCtx.lineTo(leftUV.u, leftUV.v);
+          trailCtx.stroke();
+
+          trailCtx.beginPath();
+          trailCtx.moveTo(entity.prevRightUV.u, entity.prevRightUV.v);
+          trailCtx.lineTo(rightUV.u, rightUV.v);
+          trailCtx.stroke();
+
+          iceTexture.needsUpdate = true;
+        }
+
+        entity.prevLeftUV = leftUV;
+        entity.prevRightUV = rightUV;
+      }
+
+      /**
+       * MATCH START / END FLOW
+       */
+      function resetCommonMatchState(obstacleData, crystalData) {
+        sound.init();
+        score = 0;
+        timeLeft = 60;
+        trickFeedEl.textContent = "";
+
+        crystals.forEach((c) => {
+          scene.remove(c.mesh);
+          scene.remove(c.ring);
+        });
+        crystals = [];
+        particles.forEach((p) => scene.remove(p.mesh));
+        particles = [];
+        popupLayer
+          .querySelectorAll(".floating-popup")
+          .forEach((el) => el.remove());
+
+        resetIceTexture();
+        iceTexture.needsUpdate = true;
+
+        buildObstaclesFromData(obstacleData);
+        crystalData.forEach((c) => addCrystalFromData(c));
+
+        skater.vel.set(0, 0, 0);
+        skater.heading = Math.PI;
+        skater.spinAngle = 0;
+        skater.tilt = 0;
+        skater.isAirborne = false;
+        skater.prevLeftUV = null;
+        skater.prevRightUV = null;
+
+        startScreen.classList.add("hidden");
+        waitingRoomScreen.classList.add("hidden");
+        gameoverScreen.classList.add("hidden");
+
+        updateLiveLeaderboard();
+        gameState = "PLAYING";
+        lastTime = performance.now();
+        requestAnimationFrame(animate);
+      }
+
+      function startSoloGame() {
+        sanitizeName();
+        isMultiplayer = false;
+        myColorIndex = 0;
+        rebuildLocalRig(0);
+        clearAllRemoteSkaters();
+
+        skater.pos.set(0, 0, 0);
+
+        const obs = generateObstacleData(16);
+        const crys = [];
+        const soloGemCount = Math.min(18, 9 + 1 * 2);
+        for (let i = 0; i < soloGemCount; i++) crys.push(generateCrystalData());
+
+        resetCommonMatchState(obs, crys);
+      }
+
+      function startMultiplayerMatch(obstacleData, crystalData) {
+        isMultiplayer = true;
+        rebuildLocalRig(myColorIndex);
+        clearAllRemoteSkaters();
+
+        const orderedIds = Array.from(roomPlayers.keys());
+        const myIdx = Math.max(0, orderedIds.indexOf(myId));
+        const total = Math.max(1, orderedIds.length);
+        const spawnAngle = (myIdx / total) * Math.PI * 2;
+        const spawnRadius = total > 1 ? 5.5 : 0;
+
+        skater.pos.set(
+          Math.cos(spawnAngle) * spawnRadius,
+          0,
+          Math.sin(spawnAngle) * spawnRadius,
+        );
+
+        roomPlayers.forEach((p, id) => {
+          p.score = 0;
+          if (id !== myId) {
+            const idx = orderedIds.indexOf(id);
+            const ang = (idx / total) * Math.PI * 2;
+            const entry = ensureRemoteSkater(id);
+            entry.pos.set(
+              Math.cos(ang) * spawnRadius,
+              0,
+              Math.sin(ang) * spawnRadius,
+            );
+            entry.targetPos.copy(entry.pos);
+          }
+        });
+
+        resetCommonMatchState(obstacleData, crystalData);
+      }
+
+      function endGame() {
+        gameState = "GAMEOVER";
+        sound.updateScrape(0, false, false);
+        remoteSkaters.forEach((r) => {
+          r.tagEl.style.display = "none";
+        });
+
+        if (isMultiplayer) {
+          const entries = [];
+          roomPlayers.forEach((p, id) => {
+            entries.push({
+              id,
+              name: id === myId ? myName : p.name,
+              score: id === myId ? score : p.score || 0,
+              colorCss:
+                SKATER_PALETTE[p.colorIndex % SKATER_PALETTE.length].css,
+            });
+          });
+          entries.sort((a, b) => b.score - a.score);
+
+          const topPlayer = entries[0];
+          document.getElementById("gameover-title").textContent =
+            topPlayer && topPlayer.id === myId ? "Victory!" : "Match Complete";
+          document.getElementById("gameover-subtitle").textContent = topPlayer
+            ? `${topPlayer.name} wins with ${Math.floor(topPlayer.score)} points!`
+            : "The session has ended.";
+
+          finalLeaderboardEl.innerHTML = entries
+            .map(
+              (e, idx) => `
+            <div class="final-row ${idx === 0 ? "winner" : ""}">
+                <span style="display:flex; align-items:center; gap:10px;">
+                    <span>#${idx + 1}</span>
+                    <span class="color-dot" style="background:${e.colorCss}"></span>
+                    <span>${escapeHtml(e.name)} ${e.id === myId ? "(You)" : ""}</span>
+                </span>
+                <span>${Math.floor(e.score)} pts</span>
+            </div>
+        `,
+            )
+            .join("");
+
+          const restartBtn = document.getElementById("restart-btn");
+          if (isHost) {
+            restartBtn.classList.remove("hidden");
+            restartBtn.textContent = "Play Again";
+          } else {
+            restartBtn.classList.add("hidden");
+            document.getElementById("gameover-subtitle").textContent +=
+              " Waiting for host to start next round...";
+          }
+        } else {
+          if (score > bestScore) {
+            bestScore = score;
+            localStorage.setItem("frostGlide3DBest", bestScore);
+          }
+          document.getElementById("gameover-title").textContent =
+            "Session Over";
+          document.getElementById("gameover-subtitle").textContent =
+            "Night has fallen over the alpine rink.";
+          finalLeaderboardEl.innerHTML = `
+            <div class="final-row winner">
+                <span>${escapeHtml(myName)} (Final Score)</span>
+                <span>${Math.floor(score)} pts</span>
+            </div>
+            <div class="final-row">
+                <span>Personal Best</span>
+                <span>${Math.floor(bestScore)} pts</span>
+            </div>
+        `;
+          const restartBtn = document.getElementById("restart-btn");
+          restartBtn.classList.remove("hidden");
+          restartBtn.textContent = "Skate Again";
+        }
+
+        gameoverScreen.classList.remove("hidden");
+      }
+
+      document
+        .getElementById("solo-btn")
+        .addEventListener("click", startSoloGame);
+      document.getElementById("restart-btn").addEventListener("click", () => {
+        if (!isMultiplayer) {
+          startSoloGame();
+        } else if (isHost) {
+          launchHostMatch();
+        }
+      });
+
+      /**
+       * PHYSICS & NETWORK SYNC UPDATE
+       */
+      function updatePhysics(dt) {
+        timeLeft -= dt;
+        if (timeLeft <= 0) {
+          timeLeft = 0;
+          timeEl.textContent = "0";
+          endGame();
+          return;
+        }
+        timeEl.textContent = Math.ceil(timeLeft);
+
+        if (screenShake > 0) screenShake *= 0.85;
+
+        // Controls
+        const pushForward = keys["KeyW"] || keys["ArrowUp"];
+        const pushBack = keys["KeyS"] || keys["ArrowDown"];
+        const turnLeft = keys["KeyA"] || keys["ArrowLeft"];
+        const turnRight = keys["KeyD"] || keys["ArrowRight"];
+        skater.isBraking = keys["ShiftLeft"] || keys["ShiftRight"];
+
+        const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
+
+        if (skater.isAirborne) {
+          const spinDir = turnInput !== 0 ? turnInput : 1;
+          const spinRate = 6.2 * dt;
+          skater.spinAngle += spinDir * spinRate;
+          skater.totalAirSpin += Math.abs(spinDir * spinRate);
+        } else {
+          skater.heading += turnInput * 2.5 * dt;
+          const targetTilt = -turnInput * 0.32;
+          skater.tilt += (targetTilt - skater.tilt) * 10 * dt;
+        }
+
+        const forward = new THREE.Vector3(
+          Math.sin(skater.heading),
+          0,
+          Math.cos(skater.heading),
+        );
+
+        if (!skater.isAirborne) {
+          if (pushForward) skater.vel.addScaledVector(forward, 34 * dt);
+          if (pushBack) skater.vel.addScaledVector(forward, -20 * dt);
+
+          const horizSpeed = Math.hypot(skater.vel.x, skater.vel.z);
+          if (horizSpeed > 0.2) {
+            const desiredVel = forward.clone().multiplyScalar(horizSpeed);
+            if (skater.vel.dot(forward) < 0) desiredVel.negate();
+            skater.vel.x += (desiredVel.x - skater.vel.x) * 2.8 * dt;
+            skater.vel.z += (desiredVel.z - skater.vel.z) * 2.8 * dt;
+          }
+
+          const damping = skater.isBraking
+            ? Math.pow(0.06, dt)
+            : Math.pow(0.55, dt);
+          skater.vel.x *= damping;
+          skater.vel.z *= damping;
+
+          if (skater.isBraking && horizSpeed > 5) {
+            spawnIceParticles(skater.pos, 1, 0xe0fbfc);
+          }
+        }
+
+        const maxSpeed = 30;
+        const currentSpeed = Math.hypot(skater.vel.x, skater.vel.z);
+        if (currentSpeed > maxSpeed) {
+          const scale = maxSpeed / currentSpeed;
+          skater.vel.x *= scale;
+          skater.vel.z *= scale;
+        }
+
+        if (skater.isAirborne) {
+          skater.vel.y -= 34 * dt;
+        }
+
+        skater.pos.addScaledVector(skater.vel, dt);
+
+        // Landing Check
+        if (skater.pos.y <= 0 && skater.isAirborne) {
+          skater.pos.y = 0;
+          skater.vel.y = 0;
+          skater.isAirborne = false;
+          skater.spinAngle = 0;
+          skater.tilt = 0;
+
+          const rotations = Math.floor(skater.totalAirSpin / (Math.PI * 1.65));
+          if (rotations >= 1) {
+            const pts = rotations * 200;
+            score += pts;
+            const label =
+              rotations === 1
+                ? "360° SPIN!"
+                : rotations === 2
+                  ? "720° DOUBLE!"
+                  : `${rotations * 360}° MEGA SPIN!`;
+            trickFeedEl.textContent = `${label} (+${pts})`;
+            spawn3DPopup(
+              skater.pos.clone().add(new THREE.Vector3(0, 3.5, 0)),
+              label,
+              "#ffd166",
+            );
+            sound.playLand(true);
+            spawnIceParticles(skater.pos, 22, 0x87e0fd);
+          } else {
+            sound.playLand(false);
+            spawnIceParticles(skater.pos, 10, 0xffffff);
+          }
+        }
+
+        // Rink Circular Snowbank Boundary Bounce
+        const distFromCenter = Math.hypot(skater.pos.x, skater.pos.z);
+        if (distFromCenter > RINK_RADIUS - 1.8) {
+          const normal = new THREE.Vector3(
+            skater.pos.x,
+            0,
+            skater.pos.z,
+          ).normalize();
+          skater.pos.x = normal.x * (RINK_RADIUS - 1.8);
+          skater.pos.z = normal.z * (RINK_RADIUS - 1.8);
+
+          const dot = skater.vel.x * normal.x + skater.vel.z * normal.z;
+          skater.vel.x -= 1.6 * dot * normal.x;
+          skater.vel.z -= 1.6 * dot * normal.z;
+          spawnIceParticles(skater.pos, 10, 0xffffff);
+        }
+
+        // Update Local Skater Visuals
+        localRig.group.position.copy(skater.pos);
+        localRig.group.rotation.y = skater.heading;
+        localRig.body.rotation.y = skater.spinAngle;
+        localRig.body.rotation.z = skater.tilt;
+
+        localRig.shadow.position.set(skater.pos.x, 0.03, skater.pos.z);
+        localRig.shadow.scale.setScalar(Math.max(0.4, 1 - skater.pos.y / 14));
+
+        carveSkaterTrails(skater, currentSpeed);
+        sound.updateScrape(currentSpeed, skater.isAirborne, skater.isBraking);
+
+        // Update All Remote Skaters & Check Player-to-Player Collisions
+        const now = performance.now();
+        if (isMultiplayer) {
+          remoteSkaters.forEach((entry, remoteId) => {
+            const prevPos = entry.pos.clone();
+            entry.pos.lerp(entry.targetPos, 1 - Math.pow(0.001, dt));
+            entry.heading += (entry.targetHeading - entry.heading) * 12 * dt;
+
+            const rSpeed = entry.pos.distanceTo(prevPos) / Math.max(dt, 0.001);
+            carveSkaterTrails(entry, rSpeed);
+
+            entry.rig.group.position.copy(entry.pos);
+            entry.rig.group.rotation.y = entry.heading;
+            entry.rig.body.rotation.y = entry.spinAngle;
+            entry.rig.body.rotation.z = entry.tilt;
+
+            entry.rig.shadow.position.set(entry.pos.x, 0.03, entry.pos.z);
+            entry.rig.shadow.scale.setScalar(
+              Math.max(0.4, 1 - entry.pos.y / 14),
+            );
+
+            // Project nametag above remote skater
+            const tagPos = entry.pos
+              .clone()
+              .add(new THREE.Vector3(0, 3.8, 0))
+              .project(camera);
+            if (tagPos.z < 1) {
+              entry.tagEl.style.display = "block";
+              entry.tagEl.style.left = `${(tagPos.x * 0.5 + 0.5) * window.innerWidth}px`;
+              entry.tagEl.style.top = `${(-tagPos.y * 0.5 + 0.5) * window.innerHeight}px`;
+            } else {
+              entry.tagEl.style.display = "none";
+            }
+
+            // Player-to-Player Collision Check (both lose 150 pts)
+            const p2pDist = skater.pos.distanceTo(entry.pos);
+            const bothGrounded =
+              !skater.isAirborne &&
+              !entry.isAirborne &&
+              skater.pos.y < 1 &&
+              entry.pos.y < 1;
+            if (
+              p2pDist < 1.4 &&
+              bothGrounded &&
+              now - (entry.lastCollisionTime || 0) > 1500
+            ) {
+              entry.lastCollisionTime = now;
+              score = Math.max(0, score - 150);
+              screenShake = 0.6;
+              sound.playLand(false);
+              spawnIceParticles(skater.pos, 16, 0xff4d6d);
+              spawn3DPopup(
+                skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
+                "-150 COLLISION",
+                "#ff4d6d",
+              );
+              trickFeedEl.textContent =
+                "Collided with another skater! (-150 pts)";
+
+              const pushDir = skater.pos.clone().sub(entry.pos).normalize();
+              skater.pos.addScaledVector(pushDir, 1.2);
+
+              const collisionMsg = {
+                type: "PLAYER_COLLISION",
+                idA: myId,
+                idB: remoteId,
+              };
+              if (isHost) broadcastFromHost(collisionMsg);
+              else if (hostConn && hostConn.open) hostConn.send(collisionMsg);
+            }
+          });
+
+          // Broadcast local state ~25 times/sec
+          netSendTimer += dt;
+          if (netSendTimer >= 0.04) {
+            netSendTimer = 0;
+            const statePayload = {
+              type: "PLAYER_STATE",
+              id: myId,
+              x: skater.pos.x,
+              y: skater.pos.y,
+              z: skater.pos.z,
+              heading: skater.heading,
+              spinAngle: skater.spinAngle,
+              tilt: skater.tilt,
+              isAirborne: skater.isAirborne,
+              isBraking: skater.isBraking,
+              score: score,
+            };
+
+            if (isHost) {
+              const me = roomPlayers.get(myId);
+              if (me) me.score = score;
+              broadcastFromHost(statePayload);
+            } else if (hostConn && hostConn.open) {
+              hostConn.send(statePayload);
+            }
+          }
+        }
+
+        // Crystal Collisions & Animation
+        for (let i = crystals.length - 1; i >= 0; i--) {
+          const c = crystals[i];
+          c.phase += 3.5 * dt;
+          c.mesh.rotation.y += 2.2 * dt;
+          c.mesh.position.y = 1.5 + Math.sin(c.phase) * 0.25;
+          c.ring.scale.setScalar(1 + Math.sin(c.phase) * 0.15);
+
+          const dist = Math.hypot(
+            skater.pos.x - c.mesh.position.x,
+            skater.pos.z - c.mesh.position.z,
+          );
+          if (dist < 2.2 && skater.pos.y < 3.5) {
+            const pts = c.isGolden ? 250 : 100;
+            score += pts;
+            sound.playCrystal();
+            spawnIceParticles(
+              c.mesh.position,
+              18,
+              c.isGolden ? 0xffd166 : 0x00f5d4,
+            );
+            spawn3DPopup(
+              c.mesh.position,
+              `+${pts}`,
+              c.isGolden ? "#ffd166" : "#87e0fd",
+            );
+
+            const takenId = c.id;
+            removeCrystalById(takenId);
+
+            const nextCrystal = generateCrystalData();
+            addCrystalFromData(nextCrystal);
+
+            if (isMultiplayer) {
+              const msg = { type: "CRYSTAL_TAKEN", id: takenId, nextCrystal };
+              if (isHost) broadcastFromHost(msg);
+              else if (hostConn && hostConn.open) hostConn.send(msg);
+            }
+          }
+        }
+
+        // Obstacle Collisions (Rock = -150 pts, Snow Mound = -75 pts)
+        for (const obs of obstacles) {
+          const dist = Math.hypot(
+            skater.pos.x - obs.mesh.position.x,
+            skater.pos.z - obs.mesh.position.z,
+          );
+          const clearedSnowbank = obs.isSnowbank && skater.pos.y > 1.1;
+
+          if (dist < obs.radius + 0.7 && !clearedSnowbank) {
+            const pushDir = new THREE.Vector3(
+              skater.pos.x - obs.mesh.position.x,
+              0,
+              skater.pos.z - obs.mesh.position.z,
+            ).normalize();
+
+            skater.pos.x =
+              obs.mesh.position.x + pushDir.x * (obs.radius + 0.85);
+            skater.pos.z =
+              obs.mesh.position.z + pushDir.z * (obs.radius + 0.85);
+            skater.vel.x = pushDir.x * 14;
+            skater.vel.z = pushDir.z * 14;
+
+            const penalty = obs.isSnowbank ? 75 : 150;
+            score = Math.max(0, score - penalty);
+
+            screenShake = 0.6;
+            sound.playLand(false);
+            spawnIceParticles(skater.pos, 16, 0xff4d6d);
+            spawn3DPopup(
+              skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
+              `-${penalty}`,
+              "#ff4d6d",
+            );
+            trickFeedEl.textContent = obs.isSnowbank
+              ? "Hit a snow mound! (-75 pts)"
+              : "Hit a rock! (-150 pts)";
+          }
+        }
+
+        // Update 3D Ice Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.vel.y -= 22 * dt;
+          p.mesh.position.addScaledVector(p.vel, dt);
+          p.life -= 1.8 * dt;
+          p.mesh.scale.setScalar(Math.max(0.01, p.life));
+          if (p.life <= 0 || p.mesh.position.y < 0) {
+            scene.remove(p.mesh);
+            particles.splice(i, 1);
+          }
+        }
+
+        // Update Falling Snow
+        const positions = snowParticles.geometry.attributes.position.array;
+        for (let i = 0; i < snowCount; i++) {
+          positions[i * 3 + 1] -= 4.5 * dt;
+          if (positions[i * 3 + 1] < 0) positions[i * 3 + 1] = 45;
+        }
+        snowParticles.geometry.attributes.position.needsUpdate = true;
+
+        // Smooth Dynamic Third-Person Follow Camera
+        const camOffset = new THREE.Vector3(
+          -Math.sin(skater.heading) * 11.5,
+          6.2 + skater.pos.y * 0.35,
+          -Math.cos(skater.heading) * 11.5,
+        );
+        const desiredCamPos = skater.pos.clone().add(camOffset);
+        camera.position.lerp(desiredCamPos, 1 - Math.pow(0.015, dt));
+
+        if (screenShake > 0.02) {
+          camera.position.x += (Math.random() - 0.5) * screenShake;
+          camera.position.y += (Math.random() - 0.5) * screenShake;
+        }
+
+        const lookTarget = skater.pos
+          .clone()
+          .add(
+            new THREE.Vector3(
+              Math.sin(skater.heading) * 4,
+              2.0 + skater.pos.y * 0.4,
+              Math.cos(skater.heading) * 4,
+            ),
+          );
+        camera.lookAt(lookTarget);
+
+        updateLiveLeaderboard();
+      }
+
+      function animate(timestamp) {
+        const dt = Math.min((timestamp - lastTime) / 1000, 0.08);
+        lastTime = timestamp;
+
+        if (gameState === "PLAYING") {
+          updatePhysics(dt);
+          renderer.render(scene, camera);
+          requestAnimationFrame(animate);
+        }
+      }
+
+      // Initial Menu Camera View
+      updateLiveLeaderboard();
+      camera.position.set(0, 14, 24);
+      camera.lookAt(0, 2, 0);
+      renderer.render(scene, camera);
+    </script>
+  </body>
+</html>
