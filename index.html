@@ -505,6 +505,7 @@
         <div class="hud-box">
           <div class="hud-label">Time Left</div>
           <div class="hud-value" id="time-display">60</div>
+          <div id="rush-label" hidden>1.5× gains · Red +400</div>
         </div>
       </div>
 
@@ -523,7 +524,7 @@
         <div class="location"><svg viewBox="0 0 36 27" aria-hidden="true"><path d="m1 23 10-16 7 11 8-16 9 21H1zM8 12l3 2 3-2m9-4 3 3 2-2"/></svg>Glacier skating club</div>
         <h1>Frost Glide</h1>
         <p class="subtitle">
-          Take a moonlit lap through the lantern gates, solo or with up to six friends.
+          Take a moonlit lap through the lantern gates, solo or with up to seven friends.
         </p>
 
         <div class="lobby-panel">
@@ -540,7 +541,7 @@
 
           <button class="btn" id="solo-btn">Solo Skate</button>
 
-          <div class="divider">Multiplayer Room (Up to 7 Players)</div>
+          <div class="divider">Multiplayer Room (Up to 8 Players)</div>
 
           <button class="btn btn-secondary" id="host-btn">Create Room</button>
 
@@ -573,7 +574,7 @@
           </div>
 
           <div class="hud-label" id="player-count-label">
-            Skaters in Room (1 / 7)
+            Skaters in Room (1 / 8)
           </div>
           <div class="roster-list" id="roster-list"></div>
 
@@ -1010,7 +1011,7 @@
       /**
        * GAME & MULTIPLAYER STATE (UP TO 8 PLAYERS)
        */
-      const MAX_PLAYERS = 7;
+      const MAX_PLAYERS = 8;
       let gameState = "MENU";
       let isMultiplayer = false;
       let isHost = false;
@@ -1030,6 +1031,47 @@
       let score = 0;
       let bestScore = localStorage.getItem("frostGlide3DBest") || 0;
       let timeLeft = 60;
+      let roundDeadline = 0;
+      let finaleStarted = false;
+      let finaleCrystals = [];
+      const pendingRedClaims = new Set();
+      const NORMAL_CRYSTAL_POINTS = 100;
+      const RED_CRYSTAL_POINTS = NORMAL_CRYSTAL_POINTS * 4;
+
+      function gainPoints(base) {
+        const points = timeLeft <= 10 ? base * 1.5 : base;
+        score += points;
+        return points;
+      }
+
+      function beginFinale() {
+        finaleStarted = true;
+        finaleCrystals.forEach(addCrystalFromData);
+        document.getElementById("rush-label").hidden = false;
+        trickFeedEl.textContent = "Three red crystals! Each is worth 400.";
+      }
+
+      function takeRedCrystal(id, playerId) {
+        const gem = crystals.find(c => c.id === id && c.isRed);
+        if (!gem) return false;
+        if (playerId === myId) {
+          score += RED_CRYSTAL_POINTS;
+          sound.playCrystal();
+          spawn3DPopup(gem.mesh.position, "+400", "#ffb5bb");
+          spawnIceParticles(gem.mesh.position, 18, 0xff526c);
+        }
+        removeCrystalById(id);
+        pendingRedClaims.delete(id);
+        return true;
+      }
+
+      function acceptRedClaim(id, playerId) {
+        if (gameState !== "PLAYING" || performance.now() >= roundDeadline || !finaleStarted) return;
+        if (takeRedCrystal(id, playerId) && isMultiplayer) {
+          broadcastFromHost({type:"RED_TAKEN", id, playerId});
+        }
+      }
+
       let lastTime = 0;
       let screenShake = 0;
 
@@ -1122,7 +1164,7 @@
           leaderboardListEl.innerHTML = `
             <div class="lb-row me">
                 <span class="lb-name"><span class="color-dot" style="background:${SKATER_PALETTE[0].css}"></span>${escapeHtml(myName)}</span>
-                <span>${Math.floor(score)}</span>
+                <span>${score}</span>
             </div>
         `;
           return;
@@ -1151,7 +1193,7 @@
                 <span class="color-dot" style="background:${e.colorCss}"></span>
                 <span>${escapeHtml(e.name)}</span>
             </span>
-            <span>${Math.floor(e.score)}</span>
+            <span>${e.score}</span>
         </div>
     `,
           )
@@ -1314,6 +1356,8 @@
                 { ...data, id: connection.peer },
                 connection.peer,
               );
+            } else if (data.type === "RED_CLAIM") {
+              acceptRedClaim(data.id, connection.peer);
             } else if (data.type === "CRYSTAL_TAKEN") {
               removeCrystalById(data.id);
               if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
@@ -1386,7 +1430,7 @@
               waitingRoomScreen.classList.add("hidden");
               startScreen.classList.remove("hidden");
               lobbyStatus.textContent = data.type === "ROOM_FULL"
-                ? "All seven places are taken."
+                ? "All eight places are taken."
                 : "A round is in progress. Join after the round.";
               document.getElementById("host-btn").disabled = false;
               document.getElementById("join-btn").disabled = false;
@@ -1402,11 +1446,14 @@
                 roomPlayers.set(p.id, p);
                 if (p.id === myId) myColorIndex = p.colorIndex;
               });
-              startMultiplayerMatch(data.obstacles, data.crystals);
+              startMultiplayerMatch(data.obstacles, data.crystals, data.finaleCrystals);
             } else if (data.type === "PLAYER_STATE") {
               const p = roomPlayers.get(data.id);
               if (p) p.score = data.score;
               applyRemotePlayerState(data.id, data);
+            } else if (data.type === "RED_TAKEN") {
+              if (!finaleStarted && gameState === "PLAYING") beginFinale();
+              takeRedCrystal(data.id, data.playerId);
             } else if (data.type === "CRYSTAL_TAKEN") {
               removeCrystalById(data.id);
               if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
@@ -1457,15 +1504,17 @@
         for (let i = 0; i < gemCount; i++)
           crystalData.push(generateCrystalData());
 
+        const reds = generateFinaleCrystals(obstacleData);
         const playerList = Array.from(roomPlayers.values());
         broadcastFromHost({
           type: "INIT_MATCH",
           obstacles: obstacleData,
           crystals: crystalData,
+          finaleCrystals: reds,
           players: playerList,
         });
 
-        startMultiplayerMatch(obstacleData, crystalData);
+        startMultiplayerMatch(obstacleData, crystalData, reds);
       }
 
       /**
@@ -1560,11 +1609,22 @@
         };
       }
 
+      function generateFinaleCrystals(obstacleData) {
+        const reds = [];
+        while (reds.length < 3) {
+          const gem = generateCrystalData();
+          if (obstacleData.some(o => Math.hypot(gem.x-o.x, gem.z-o.z) < 5)) continue;
+          if (reds.some(r => Math.hypot(gem.x-r.x, gem.z-r.z) < 10)) continue;
+          reds.push({...gem, isGolden:false, isRed:true});
+        }
+        return reds;
+      }
+
       function addCrystalFromData(data) {
-        const geo = new THREE.OctahedronGeometry(data.isGolden ? 1.15 : 0.9, 0);
+        const geo = new THREE.OctahedronGeometry(data.isRed ? 1.45 : data.isGolden ? 1.15 : 0.9, 0);
         const mat = new THREE.MeshStandardMaterial({
-          color: data.isGolden ? 0xffd166 : 0x00f5d4,
-          emissive: data.isGolden ? 0xff9f1c : 0x00bbf9,
+          color: data.isRed ? 0xff304e : data.isGolden ? 0xffd166 : 0x00f5d4,
+          emissive: data.isRed ? 0xd70932 : data.isGolden ? 0xff9f1c : 0x00bbf9,
           emissiveIntensity: 0.65,
           roughness: 0.1,
           metalness: 0.3,
@@ -1576,7 +1636,7 @@
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.9, 1.25, 24),
           new THREE.MeshBasicMaterial({
-            color: data.isGolden ? 0xffd166 : 0x87e0fd,
+            color: data.isRed ? 0xff4767 : data.isGolden ? 0xffd166 : 0x87e0fd,
             side: THREE.DoubleSide,
             transparent: true,
             opacity: 0.5,
@@ -1593,6 +1653,7 @@
           mesh,
           ring,
           isGolden: data.isGolden,
+          isRed: !!data.isRed,
           phase: Math.random() * Math.PI * 2,
         });
       }
@@ -1767,10 +1828,15 @@
       /**
        * MATCH START / END FLOW
        */
-      function resetCommonMatchState(obstacleData, crystalData) {
+      function resetCommonMatchState(obstacleData, crystalData, reds) {
         sound.init();
         score = 0;
         timeLeft = 60;
+        roundDeadline = performance.now() + 60000;
+        finaleStarted = false;
+        finaleCrystals = reds;
+        pendingRedClaims.clear();
+        document.getElementById("rush-label").hidden = true;
         lanternRun.reset();
         trickFeedEl.textContent = "Skate through the mint gates in order.";
 
@@ -1823,10 +1889,10 @@
         const soloGemCount = Math.min(18, 9 + 1 * 2);
         for (let i = 0; i < soloGemCount; i++) crys.push(generateCrystalData());
 
-        resetCommonMatchState(obs, crys);
+        resetCommonMatchState(obs, crys, generateFinaleCrystals(obs));
       }
 
-      function startMultiplayerMatch(obstacleData, crystalData) {
+      function startMultiplayerMatch(obstacleData, crystalData, reds) {
         isMultiplayer = true;
         rebuildLocalRig(myColorIndex);
         clearAllRemoteSkaters();
@@ -1858,7 +1924,7 @@
           }
         });
 
-        resetCommonMatchState(obstacleData, crystalData);
+        resetCommonMatchState(obstacleData, crystalData, reds);
       }
 
       function endGame() {
@@ -1885,7 +1951,7 @@
           document.getElementById("gameover-title").textContent =
             topPlayer && topPlayer.id === myId ? "Victory!" : "Match Complete";
           document.getElementById("gameover-subtitle").textContent = topPlayer
-            ? `${topPlayer.name} wins with ${Math.floor(topPlayer.score)} points!`
+            ? `${topPlayer.name} wins with ${topPlayer.score} points!`
             : "The session has ended.";
 
           finalLeaderboardEl.innerHTML = entries
@@ -1897,7 +1963,7 @@
                     <span class="color-dot" style="background:${e.colorCss}"></span>
                     <span>${escapeHtml(e.name)} ${e.id === myId ? "(You)" : ""}</span>
                 </span>
-                <span>${Math.floor(e.score)} pts</span>
+                <span>${e.score} pts</span>
             </div>
         `,
             )
@@ -1924,7 +1990,7 @@
           finalLeaderboardEl.innerHTML = `
             <div class="final-row winner">
                 <span>${escapeHtml(myName)} (Final Score)</span>
-                <span>${Math.floor(score)} pts</span>
+                <span>${score} pts</span>
             </div>
             <div class="final-row">
                 <span>Personal Best</span>
@@ -1954,13 +2020,14 @@
        * PHYSICS & NETWORK SYNC UPDATE
        */
       function updatePhysics(dt) {
-        timeLeft -= dt;
+        timeLeft = (roundDeadline - performance.now()) / 1000;
         if (timeLeft <= 0) {
           timeLeft = 0;
           timeEl.textContent = "0";
           endGame();
           return;
         }
+        if (timeLeft <= 10 && !finaleStarted) beginFinale();
         timeEl.textContent = Math.ceil(timeLeft);
 
         if (screenShake > 0) screenShake *= 0.85;
@@ -1975,8 +2042,8 @@
         const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
 
         if (skater.isAirborne) {
-          const spinDir = turnInput;
-          const spinRate = 8 * dt;
+          const spinDir = turnInput !== 0 ? turnInput : 1;
+          const spinRate = 6.2 * dt;
           skater.spinAngle += spinDir * spinRate;
           skater.totalAirSpin += Math.abs(spinDir * spinRate);
         } else {
@@ -2030,8 +2097,8 @@
         skater.pos.addScaledVector(skater.vel, dt);
         const gate = lanternRun.cross(startX, startZ, skater.pos);
         if (gate) {
-          score += gate.points;
-          trickFeedEl.textContent = gate.label + " (+" + gate.points + ")";
+          const points = gainPoints(gate.points);
+          trickFeedEl.textContent = gate.label + " (+" + points + ")";
           sound.playCrystal();
           spawn3DPopup(skater.pos.clone().add(new THREE.Vector3(0,3.6,0)), gate.label, "#94ffdc");
           spawnIceParticles(skater.pos,12,0x9bffda);
@@ -2045,10 +2112,9 @@
           skater.spinAngle = 0;
           skater.tilt = 0;
 
-          const rotations = Math.floor(skater.totalAirSpin / (Math.PI * 2));
+          const rotations = Math.floor(skater.totalAirSpin / (Math.PI * 1.65));
           if (rotations >= 1) {
-            const pts = rotations * 200;
-            score += pts;
+            const pts = gainPoints(rotations * 200);
             const label =
               rotations === 1
                 ? "360° SPIN!"
@@ -2211,8 +2277,15 @@
             skater.pos.z - c.mesh.position.z,
           );
           if (dist < 2.2 && skater.pos.y < 3.5) {
-            const pts = c.isGolden ? 250 : 100;
-            score += pts;
+            if (c.isRed) {
+              if (!isMultiplayer || isHost) acceptRedClaim(c.id, myId);
+              else if (!pendingRedClaims.has(c.id) && hostConn?.open) {
+                pendingRedClaims.add(c.id);
+                hostConn.send({type:"RED_CLAIM", id:c.id});
+              }
+              continue;
+            }
+            const pts = gainPoints(c.isGolden ? 250 : NORMAL_CRYSTAL_POINTS);
             sound.playCrystal();
             spawnIceParticles(
               c.mesh.position,

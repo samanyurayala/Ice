@@ -27,3 +27,4 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffd28a;outline-offse
 #gameover-screen .final-leaderboard{max-width:min(96vw,440px)}
 @media(max-height:690px){.overlay-screen{justify-content:flex-start;padding-top:22px;padding-bottom:18px}.lobby-panel{padding:14px 18px;gap:7px}.overlay-screen h1{font-size:3.15rem}.subtitle{margin-bottom:10px}}
 @media(max-width:620px){.overlay-screen{padding:24px;align-items:center;text-align:center;background:#132538c2}#start-screen::after{display:none}#hud{padding:9px;gap:5px}.hud-box{padding:8px}#leaderboard-box{min-width:0}#controls-hint{max-width:94%;white-space:normal}#sound-toggle{right:8px}}
+#rush-label{margin-top:5px;color:#ffd4ce;font:700 .76rem/1.3 "Segoe UI",sans-serif}
