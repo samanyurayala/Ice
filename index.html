@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Frost Glide 3D - Multiplayer Ice Skating</title>
+    <title>Frost Glide · Aurora Basin</title>
     <style>
 
 
@@ -481,9 +481,9 @@
     <!-- Three.js & PeerJS (WebRTC Multiplayer) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <link rel="stylesheet" href="./fonts/arcade.css" />
     <link rel="stylesheet" href="./aurora.css" />
     <script src="./arena.js"></script>
-    <script src="./lantern-run.js"></script>
   </head>
   <body>
     <div id="game-container">
@@ -493,38 +493,38 @@
       <!-- HUD -->
       <div id="hud">
         <div class="hud-box" id="leaderboard-box">
-          <div class="hud-label" id="lb-header">Leaderboard</div>
+          <div class="hud-label" id="lb-header">Standings</div>
           <div id="leaderboard-list"></div>
         </div>
 
         <div class="hud-box" id="trick-feed-container">
-          <div class="hud-label">Recent Action</div>
+          <div class="hud-label">Trick feed</div>
           <div id="trick-feed"></div>
         </div>
 
         <div class="hud-box">
-          <div class="hud-label">Time Left</div>
+          <div class="hud-label">Seconds left</div>
           <div class="hud-value" id="time-display">60</div>
-          <div id="rush-label" hidden>1.5× gains · Red +400</div>
+          <div id="rush-label" hidden>1.5× points · Red crystals +400</div>
         </div>
       </div>
 
       <div id="controls-hint">
-        <span class="key">W</span>/<span class="key">↑</span> Push Forward
+        <span class="key">W</span>/<span class="key">↑</span> Push off
         &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> /
-        <span class="key">←</span><span class="key">→</span> Carve &amp; Spin
+        <span class="key">←</span><span class="key">→</span> Turn / spin
         &nbsp;|&nbsp; <span class="key">SPACE</span> Jump &nbsp;|&nbsp;
         <span class="key">SHIFT</span> Brake
       </div>
 
-      <button id="sound-toggle">Sound: ON</button>
+      <button id="sound-toggle">Sound on</button>
 
       <!-- Main Title & Entry Screen -->
       <div id="start-screen" class="overlay-screen">
-        <div class="location"><svg viewBox="0 0 36 27" aria-hidden="true"><path d="m1 23 10-16 7 11 8-16 9 21H1zM8 12l3 2 3-2m9-4 3 3 2-2"/></svg>Glacier skating club</div>
+        <div class="location"><svg viewBox="0 0 36 27" aria-hidden="true"><path d="m1 23 10-16 7 11 8-16 9 21H1zM8 12l3 2 3-2m9-4 3 3 2-2"/></svg>Aurora Basin Skate Club</div>
         <h1>Frost Glide</h1>
         <p class="subtitle">
-          Take a moonlit lap through the lantern gates, solo or with up to seven friends.
+          One minute on the ice. Grab crystals and land spins to score.
         </p>
 
         <div class="lobby-panel">
@@ -535,15 +535,15 @@
               id="player-name-input"
               class="text-input"
               maxlength="14"
-              placeholder="Enter your name"
+              placeholder="Your name"
             />
           </div>
 
-          <button class="btn" id="solo-btn">Solo Skate</button>
+          <button class="btn" id="solo-btn">Skate solo</button>
 
-          <div class="divider">Multiplayer Room (Up to 8 Players)</div>
+          <div class="divider">Skate together · Up to 8</div>
 
-          <button class="btn btn-secondary" id="host-btn">Create Room</button>
+          <button class="btn btn-secondary" id="host-btn">Host a rink</button>
 
           <div class="join-row">
             <input
@@ -551,54 +551,54 @@
               id="room-input"
               class="text-input"
               maxlength="4"
-              aria-label="Four-letter room code" placeholder="CODE"
+              aria-label="Four-character rink code" placeholder="Rink code"
             />
-            <button class="btn" id="join-btn">Join Room</button>
+            <button class="btn" id="join-btn">Join rink</button>
           </div>
 
-          <div id="lobby-status"></div>
+          <div id="lobby-status" role="status"></div>
         </div>
       </div>
 
       <!-- Multiplayer Waiting Room Screen -->
       <div id="waiting-room-screen" class="overlay-screen hidden">
-        <h1>Rink Lobby</h1>
+        <h1>Rink lobby</h1>
         <p class="subtitle" id="waiting-subtitle">
-          Share the room code so friends can join the ice!
+          Send the rink code to your friends before the round starts.
         </p>
 
         <div class="lobby-panel">
           <div>
-            <div class="hud-label">Room Code</div>
+            <div class="hud-label">Rink code</div>
             <div class="room-code-badge" id="room-code-display">----</div>
           </div>
 
           <div class="hud-label" id="player-count-label">
-            Skaters in Room (1 / 8)
+            Skaters · 1 of 8
           </div>
           <div class="roster-list" id="roster-list"></div>
 
           <button class="btn btn-success hidden" id="host-start-match-btn">
-            Start Game
+            Start the round
           </button>
           <div
             id="guest-wait-msg"
             class="hud-label"
             style="color: #ffd166; margin-top: 4px"
           >
-            Waiting for host to start the game...
+            The host starts the round.
           </div>
         </div>
       </div>
 
       <!-- Game Over Screen -->
       <div id="gameover-screen" class="overlay-screen hidden">
-        <h1 id="gameover-title">Session Over</h1>
+        <h1 id="gameover-title">Time’s up</h1>
         <p class="subtitle" id="gameover-subtitle">
-          Night has fallen over the alpine rink.
+          Your minute on the ice is up.
         </p>
         <div class="final-leaderboard" id="final-leaderboard"></div>
-        <button class="btn" id="restart-btn">Play Again</button>
+        <button class="btn" id="restart-btn">Skate another round</button>
       </div>
     </div>
 
@@ -864,7 +864,6 @@
       scene.add(rimMesh);
 
       const skyDome = AuroraBasin.build(scene, RINK_RADIUS);
-      const lanternRun = createLanternRun(scene);
 
       /**
        * 8 DISTINCT SKATER OUTFIT COLORS & CHARACTER BUILDER
@@ -1048,7 +1047,7 @@
         finaleStarted = true;
         finaleCrystals.forEach(addCrystalFromData);
         document.getElementById("rush-label").hidden = false;
-        trickFeedEl.textContent = "Three red crystals! Each is worth 400.";
+        trickFeedEl.textContent = "Red rush! Three crystals, 400 points each.";
       }
 
       function takeRedCrystal(id, playerId) {
@@ -1141,7 +1140,7 @@
 
       soundToggleBtn.addEventListener("click", () => {
         sound.enabled = !sound.enabled;
-        soundToggleBtn.textContent = `Sound: ${sound.enabled ? "ON" : "OFF"}`;
+        soundToggleBtn.textContent = `Sound ${sound.enabled ? "on" : "off"}`;
       });
 
       function escapeHtml(str) {
@@ -1160,7 +1159,7 @@
 
       function updateLiveLeaderboard() {
         if (!isMultiplayer) {
-          lbHeaderEl.textContent = "Score";
+          lbHeaderEl.textContent = "Your points";
           leaderboardListEl.innerHTML = `
             <div class="lb-row me">
                 <span class="lb-name"><span class="color-dot" style="background:${SKATER_PALETTE[0].css}"></span>${escapeHtml(myName)}</span>
@@ -1170,7 +1169,7 @@
           return;
         }
 
-        lbHeaderEl.textContent = "Leaderboard";
+        lbHeaderEl.textContent = "Standings";
         const entries = [];
         roomPlayers.forEach((p, id) => {
           entries.push({
@@ -1203,7 +1202,7 @@
       function renderWaitingRoomRoster() {
         const rosterEl = document.getElementById("roster-list");
         const countLabel = document.getElementById("player-count-label");
-        countLabel.textContent = `Skaters in Room (${roomPlayers.size} / ${MAX_PLAYERS})`;
+        countLabel.textContent = `Skaters · ${roomPlayers.size} of ${MAX_PLAYERS}`;
 
         let html = "";
         roomPlayers.forEach((p, id) => {
@@ -1293,7 +1292,7 @@
         const code = generateRoomCode();
         document.getElementById("host-btn").disabled = true;
         document.getElementById("join-btn").disabled = true;
-        lobbyStatus.textContent = "Creating room...";
+        lobbyStatus.textContent = "Opening your rink…";
 
         peer = new Peer(ROOM_PREFIX + code);
 
@@ -1381,7 +1380,7 @@
         });
 
         peer.on("error", (err) => {
-          lobbyStatus.textContent = "Connection error: " + err.type;
+          lobbyStatus.textContent = `The rink couldn’t open (${err.type}). Try hosting again.`;
           document.getElementById("host-btn").disabled = false;
           document.getElementById("join-btn").disabled = false;
         });
@@ -1395,14 +1394,14 @@
           .value.trim()
           .toUpperCase();
         if (code.length !== 4) {
-          lobbyStatus.textContent = "Please enter a 4-character room code.";
+          lobbyStatus.textContent = "Enter the four-character code from your host.";
           return;
         }
 
         if (peer) peer.destroy();
         document.getElementById("host-btn").disabled = true;
         document.getElementById("join-btn").disabled = true;
-        lobbyStatus.textContent = `Connecting to room ${code}...`;
+        lobbyStatus.textContent = `Joining rink ${code}…`;
 
         peer = new Peer();
         peer.on("open", (id) => {
@@ -1430,8 +1429,8 @@
               waitingRoomScreen.classList.add("hidden");
               startScreen.classList.remove("hidden");
               lobbyStatus.textContent = data.type === "ROOM_FULL"
-                ? "All eight places are taken."
-                : "A round is in progress. Join after the round.";
+                ? "This rink is full. Try again when a skater leaves."
+                : "The round has started. Ask your host to open a new rink.";
               document.getElementById("host-btn").disabled = false;
               document.getElementById("join-btn").disabled = false;
             } else if (data.type === "ROSTER_UPDATE") {
@@ -1471,13 +1470,13 @@
           });
 
           hostConn.on("close", () => {
-            alert("Host disconnected from the room.");
+            alert("The host disconnected. You’ll return to the start screen.");
             location.reload();
           });
         });
 
         peer.on("error", () => {
-          lobbyStatus.textContent = `Could not find room "${code}". Check the code and try again.`;
+          lobbyStatus.textContent = `Couldn’t reach rink ${code}. Check the code with your host.`;
           document.getElementById("host-btn").disabled = false;
           document.getElementById("join-btn").disabled = false;
         });
@@ -1588,10 +1587,10 @@
           spawnIceParticles(skater.pos, 16, 0xff4d6d);
           spawn3DPopup(
             skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
-            "-150 COLLISION",
+            "Bump −150",
             "#ff4d6d",
           );
-          trickFeedEl.textContent = "Collided with another skater! (-150 pts)";
+          trickFeedEl.textContent = "Clipped another skater. −150";
         }
       }
 
@@ -1672,7 +1671,6 @@
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const dist = 16 + Math.random() * (RINK_RADIUS - 22);
-          if (!lanternRun.clearOfGate(Math.cos(angle)*dist, Math.sin(angle)*dist)) continue;
           list.push({
             x: Math.cos(angle) * dist,
             z: Math.sin(angle) * dist,
@@ -1837,8 +1835,7 @@
         finaleCrystals = reds;
         pendingRedClaims.clear();
         document.getElementById("rush-label").hidden = true;
-        lanternRun.reset();
-        trickFeedEl.textContent = "Skate through the mint gates in order.";
+        trickFeedEl.textContent = "Hit a snowbank at speed to catch some air.";
 
         crystals.forEach((c) => {
           scene.remove(c.mesh);
@@ -1949,10 +1946,10 @@
 
           const topPlayer = entries[0];
           document.getElementById("gameover-title").textContent =
-            topPlayer && topPlayer.id === myId ? "Victory!" : "Match Complete";
+            topPlayer && topPlayer.id === myId ? "First place!" : "Final standings";
           document.getElementById("gameover-subtitle").textContent = topPlayer
-            ? `${topPlayer.name} wins with ${topPlayer.score} points!`
-            : "The session has ended.";
+            ? `${topPlayer.name} takes first with ${topPlayer.score} points.`
+            : "Time’s up at Aurora Basin.";
 
           finalLeaderboardEl.innerHTML = entries
             .map(
@@ -1972,34 +1969,35 @@
           const restartBtn = document.getElementById("restart-btn");
           if (isHost) {
             restartBtn.classList.remove("hidden");
-            restartBtn.textContent = "Play Again";
+            restartBtn.textContent = "Skate another round";
           } else {
             restartBtn.classList.add("hidden");
             document.getElementById("gameover-subtitle").textContent +=
-              " Waiting for host to start next round...";
+              " The host can start a rematch.";
           }
         } else {
-          if (score > bestScore) {
+          const previousBest = Number(bestScore);
+          if (score > previousBest) {
             bestScore = score;
             localStorage.setItem("frostGlide3DBest", bestScore);
           }
           document.getElementById("gameover-title").textContent =
-            "Session Over";
+            "Time’s up";
           document.getElementById("gameover-subtitle").textContent =
-            "Night has fallen over the alpine rink.";
+            score > previousBest ? "New personal best!" : score > 0 && score === previousBest ? "Personal best tied." : "Final scorecard";
           finalLeaderboardEl.innerHTML = `
             <div class="final-row winner">
-                <span>${escapeHtml(myName)} (Final Score)</span>
+                <span>${escapeHtml(myName)} · This run</span>
                 <span>${score} pts</span>
             </div>
             <div class="final-row">
-                <span>Personal Best</span>
+                <span>Personal best</span>
                 <span>${Math.floor(bestScore)} pts</span>
             </div>
         `;
           const restartBtn = document.getElementById("restart-btn");
           restartBtn.classList.remove("hidden");
-          restartBtn.textContent = "Skate Again";
+          restartBtn.textContent = "Skate another round";
         }
 
         gameoverScreen.classList.remove("hidden");
@@ -2093,16 +2091,7 @@
           skater.vel.y -= 34 * dt;
         }
 
-        const startX = skater.pos.x, startZ = skater.pos.z;
         skater.pos.addScaledVector(skater.vel, dt);
-        const gate = lanternRun.cross(startX, startZ, skater.pos);
-        if (gate) {
-          const points = gainPoints(gate.points);
-          trickFeedEl.textContent = gate.label + " (+" + points + ")";
-          sound.playCrystal();
-          spawn3DPopup(skater.pos.clone().add(new THREE.Vector3(0,3.6,0)), gate.label, "#94ffdc");
-          spawnIceParticles(skater.pos,12,0x9bffda);
-        }
 
         // Landing Check
         if (skater.pos.y <= 0 && skater.isAirborne) {
@@ -2117,11 +2106,11 @@
             const pts = gainPoints(rotations * 200);
             const label =
               rotations === 1
-                ? "360° SPIN!"
+                ? "360° spin"
                 : rotations === 2
-                  ? "720° DOUBLE!"
-                  : `${rotations * 360}° MEGA SPIN!`;
-            trickFeedEl.textContent = `${label} (+${pts})`;
+                  ? "720° double"
+                  : `${rotations * 360}° spin`;
+            trickFeedEl.textContent = `Landed a ${label} for ${pts} points.`;
             spawn3DPopup(
               skater.pos.clone().add(new THREE.Vector3(0, 3.5, 0)),
               label,
@@ -2217,11 +2206,11 @@
               spawnIceParticles(skater.pos, 16, 0xff4d6d);
               spawn3DPopup(
                 skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
-                "-150 COLLISION",
+                "Bump −150",
                 "#ff4d6d",
               );
               trickFeedEl.textContent =
-                "Collided with another skater! (-150 pts)";
+                "Clipped another skater. −150";
 
               const pushDir = skater.pos.clone().sub(entry.pos).normalize();
               skater.pos.addScaledVector(pushDir, 1.2);
@@ -2325,7 +2314,7 @@
             skater.vel.y = 17.5;
             skater.totalAirSpin = 0;
             sound.playJump();
-            trickFeedEl.textContent = "Snowbank jump! Hold a turn key to spin.";
+            trickFeedEl.textContent = "Off the snowbank! Hold a turn key to spin.";
             spawnIceParticles(skater.pos, 10, 0xe4f7ff);
             continue;
           }
@@ -2355,8 +2344,8 @@
               "#ff4d6d",
             );
             trickFeedEl.textContent = obs.isSnowbank
-              ? "Hit a snow mound! (-75 pts)"
-              : "Hit a rock! (-150 pts)";
+              ? "Caught a snowbank. −75"
+              : "Hit a rock. −150";
           }
         }
 
