@@ -1284,6 +1284,8 @@
       let crystalIdCounter = 0;
       const STANDARD_ROCK_RADIUS = 2.1;
       const ROCK_RADII = [1.15, 1.6, STANDARD_ROCK_RADIUS, 2.55];
+      const ROCK_EDGE_GAP = 8;
+      const SNOWBANK_RADIUS = 2.6;
       let obstacles = [];
       let particles = [];
 
@@ -2070,6 +2072,7 @@
           if (data.type === "PLAYER_STATE") {
             if (gameMode === "race") {
               if (!Number.isFinite(data.x) || !Number.isFinite(data.z)) return;
+              data.spinAngle = 0;
               recordRacePosition(id, data);
             } else {
               roomPlayers.get(id).score = data.score;
@@ -2338,15 +2341,16 @@
         const entry = ensureRemoteSkater(peerId);
         entry.targetPos.set(data.x, data.y, data.z);
         entry.targetHeading = data.heading;
-        entry.spinAngle = data.spinAngle;
         entry.tilt = data.tilt;
         entry.isAirborne = data.isAirborne;
+        entry.isBraking = data.isBraking;
+        entry.spinAngle = gameMode === "race" ? 0 : data.spinAngle;
+        if (gameMode === "race") return;
         const splitPose = data.isAirborne && Number.isFinite(data.splitPose) ? data.splitPose : 0;
         setSplitPose(entry.rig, Math.max(0, Math.min(1, splitPose)));
         setBackflipPose(entry.rig, Number.isFinite(data.flipPitch) ? data.flipPitch : 0,
           Number.isFinite(data.flipTuck) ? Math.max(0, Math.min(1, data.flipTuck)) : 0,
           Number.isFinite(data.fall) ? Math.max(0, Math.min(1, data.fall)) : 0);
-        entry.isBraking = data.isBraking;
       }
 
       function handleRemotePlayerCollision(idA, idB) {
@@ -2438,15 +2442,18 @@
         }
       }
 
-      function generateObstacleData(count) {
+      function randomRinkPosition() {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 16 + Math.random() * (RINK_RADIUS - 22);
+        return {x: Math.cos(angle) * dist, z: Math.sin(angle) * dist};
+      }
+
+      function generateObstacleData(mixedCount, extraRockCount = 0) {
         const list = [];
-        for (let i = 0; i < count; i++) {
-          const angle = Math.random() * Math.PI * 2;
-          const dist = 16 + Math.random() * (RINK_RADIUS - 22);
+        for (let i = 0; i < mixedCount + extraRockCount; i++) {
           list.push({
-            x: Math.cos(angle) * dist,
-            z: Math.sin(angle) * dist,
-            isSnowbank: Math.random() > 0.45,
+            ...randomRinkPosition(),
+            isSnowbank: i < mixedCount && Math.random() > 0.45,
             rot: Math.random() * Math.PI,
           });
         }
@@ -2463,18 +2470,50 @@
         }
       }
 
+      function* candidateRockPositions(initial) {
+        yield initial;
+        for (let i = 0; i < 8; i++) yield randomRinkPosition();
+
+        // These 20 sites are far enough apart that each existing obstacle can block at most one.
+        const rotation = Math.random() * 2 * Math.PI;
+        for (const [distance, count] of [[RINK_RADIUS / 2, 8], [RINK_RADIUS - 8, 12]]) {
+          for (let i = 0; i < count; i++) {
+            const angle = rotation + i * 2 * Math.PI / count;
+            yield {x: Math.cos(angle) * distance, z: Math.sin(angle) * distance};
+          }
+        }
+      }
+
+      function spaceRinkRocks(obstacles) {
+        const occupied = obstacles.filter(o => o.isSnowbank)
+          .map(o => ({x: o.x, z: o.z, reservedRadius: SNOWBANK_RADIUS}));
+        for (const rock of obstacles) {
+          if (rock.isSnowbank) continue;
+          const radius = rock.rockRadius ?? STANDARD_ROCK_RADIUS;
+          for (const {x, z} of candidateRockPositions(rock)) {
+            if (occupied.every(o => Math.hypot(x - o.x, z - o.z) >= radius + o.reservedRadius)) {
+              rock.x = x;
+              rock.z = z;
+              break;
+            }
+          }
+          occupied.push({x: rock.x, z: rock.z, reservedRadius: radius + ROCK_EDGE_GAP});
+        }
+      }
+
       function generateRoundLayout(playerCount, useRockSizes = true) {
         let obstacles;
         if (gameMode === "race") {
           showCourse(true);
           obstacles = raceCourse.generateObstacles();
         } else {
-          obstacles = generateObstacleData(16);
+          obstacles = generateObstacleData(16, 2);
         }
         if (gameMode === "tricks" && !obstacles.some(obstacle => obstacle.isSnowbank)) {
           obstacles[0].isSnowbank = true;
         }
         if (useRockSizes) assignRockSizes(obstacles);
+        if (gameMode !== "race") spaceRinkRocks(obstacles);
         if (gameMode !== "crystal") return {obstacles, crystals: [], finaleCrystals: []};
         const crystalCount = Math.min(18, 9 + playerCount * 2);
         return {
@@ -2491,7 +2530,7 @@
         for (const item of dataList) {
           let mesh, radius;
           if (item.isSnowbank) {
-            radius = 2.6;
+            radius = SNOWBANK_RADIUS;
             const geo = new THREE.SphereGeometry(
               radius,
               16,
@@ -2571,7 +2610,7 @@
         skater.isAirborne = true;
         const fromSnowbank = source === "snowbank";
         skater.vel.y = fromSnowbank ? 17.5 : 14.5;
-        skater.splitState = fromSnowbank ? "ready" : null;
+        skater.splitState = fromSnowbank && gameMode !== "race" ? "ready" : null;
         skater.splitPose = 0;
         skater.spinAngle = 0;
         skater.minSpinAngle = 0;
@@ -2584,20 +2623,17 @@
       window.addEventListener("keydown", (e) => {
         if (gameState !== "PLAYING") return;
         keys[e.code] = true;
+        if (gameMode === "race") return;
         if (
           e.code === "Space" &&
-          gameMode !== "race" &&
-          gameState === "PLAYING" &&
           !skater.isAirborne && skater.fall === 0
         ) {
           startJump("space");
           spawnIceParticles(skater.pos, 14, 0xffffff);
-        } else if (e.code === "KeyS" && !e.repeat && gameState === "PLAYING" &&
-                   gameMode !== "race" && skater.isAirborne && skater.flipState === null) {
+        } else if (e.code === "KeyS" && !e.repeat && skater.isAirborne && skater.flipState === null) {
           skater.flipState = "tucked";
           trickFeedEl.textContent = "Release S when your blades come back under you.";
-        } else if (e.code === "KeyE" && !e.repeat && gameState === "PLAYING" &&
-                   skater.isAirborne && skater.splitState === "ready") {
+        } else if (e.code === "KeyE" && !e.repeat && skater.isAirborne && skater.splitState === "ready") {
           const atPeak = Math.abs(skater.vel.y) <= gravity * splitWindowSeconds;
           skater.splitState = atPeak ? "active" : null;
           if (!atPeak) trickFeedEl.textContent = skater.vel.y > 0 ? "Split too early" : "Split too late";
@@ -2688,7 +2724,7 @@
         finaleCrystals = gameMode === "crystal" ? reds : [];
         pendingRedClaims.clear();
         document.getElementById("rush-label").hidden = true;
-        trickFeedEl.textContent = "Launch off a snowbank. Tap E at the peak to split.";
+        trickFeedEl.textContent = racing ? "" : "Launch off a snowbank. Tap E at the peak to split.";
 
         crystals.forEach((c) => {
           scene.remove(c.mesh);
@@ -2934,7 +2970,7 @@
 
         const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
 
-        if (skater.isAirborne) {
+        if (skater.isAirborne && !racing) {
           const timeToLand = (skater.vel.y + Math.sqrt(skater.vel.y ** 2 + 2 * gravity * skater.pos.y)) / gravity;
           const airDt = Math.min(dt, timeToLand);
           if (skater.flipState === "tucked") {
@@ -3024,14 +3060,14 @@
           skater.splitState = null;
           skater.splitPose = 0;
           resetBackflip();
-          if (wipedOut) {
+          if (!racing && wipedOut) {
             skater.fall = 1;
             skater.flipPitch = -Math.PI / 2;
             skater.vel.multiplyScalar(0.4);
             trickFeedEl.textContent = "Backflip wipeout";
             sound.playLand(false);
             spawnIceParticles(skater.pos, 18, 0xe4f7ff);
-          } else if (rotations || split || backflip) {
+          } else if (!racing && (rotations || split || backflip)) {
             const tricks = [];
             if (rotations) tricks.push(rotations === 2 ? "720° double" : `${rotations * 360}° spin`);
             if (split) tricks.push("split jump");
@@ -3267,7 +3303,7 @@
 
           if (dist < obs.radius + .7 && obs.isSnowbank && !skater.isAirborne && skater.fall === 0 && currentSpeed > 10) {
             startJump("snowbank");
-            trickFeedEl.textContent = "Tap E at the peak for a split jump.";
+            if (!racing) trickFeedEl.textContent = "Tap E at the peak for a split jump.";
             spawnIceParticles(skater.pos, 10, 0xe4f7ff);
             continue;
           }
