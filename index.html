@@ -482,7 +482,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=viewport" />
+    <link rel="stylesheet" href="./aurora.css?v=viewport-2" />
     <link rel="stylesheet" href="./race.css?v=viewport" />
     <script src="./race-ui.js?v=freestyle"></script>
     <script src="./arena.js"></script>
@@ -1641,6 +1641,10 @@
           await navigator.clipboard.writeText(url.href);
           fallback.hidden = true;
           feedback.textContent = "Invite link copied.";
+          copyButton.textContent = "Link copied";
+          setTimeout(() => {
+            if (copyButton.textContent === "Link copied") copyButton.textContent = "Copy invite link";
+          }, 1800);
         } catch {
           fallback.value = url.href;
           fallback.hidden = false;

@@ -365,8 +365,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
   .party-mode-note { margin-top: 5px; }
   .party-invite .btn, .party-actions .btn { min-height: 32px; padding: 6px 9px; font-size: 1rem; }
   #manual-invite { padding: 4px 8px; }
-  .party-invite:has(#manual-invite:not([hidden])) #invite-feedback { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #invite-feedback { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   #party-status { margin: 0 12px 4px; }
+}
+@media (max-height: 440px) {
+  #waiting-room-screen { padding-block: 6px; }
+  #waiting-room-screen h1 { font-size: 1.8rem; margin-bottom: 3px; }
 }
 
 @media (max-height: 620px) {
