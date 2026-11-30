@@ -549,9 +549,9 @@
         <span class="crystal-controls">
         <span class="key">W</span>/<span class="key">↑</span> Push off
         &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> /
-        <span class="key">←</span><span class="key">→</span> Turn / spin
-        &nbsp;|&nbsp; <span class="key">SPACE</span> Jump &nbsp;|&nbsp;
-        <span class="key">S</span> Hold in air to flip &nbsp;|&nbsp;
+        <span class="key">←</span><span class="key">→</span> Turn / snowbank spin
+        &nbsp;|&nbsp; <span class="key">SPACE</span> Hop &nbsp;|&nbsp;
+        <span class="key">S</span> Hold for snowbank flip &nbsp;|&nbsp;
         <span class="key">E</span> Three-turn / snowbank split &nbsp;|&nbsp;
         <span class="key">C</span> Hold for shoot-the-duck &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
         </span>
@@ -1420,7 +1420,8 @@
         flipTuck: 0,
         fall: 0,
         tilt: 0,
-        isAirborne: false,
+        jumpSource: null,
+        get isAirborne() { return this.jumpSource !== null; },
         isBraking: false,
         prevLeftUV: null,
         prevRightUV: null,
@@ -3021,9 +3022,9 @@
         skater.duckPose = 0;
         skater.turnYaw = 0;
         skater.turnPose = 0;
-        skater.isAirborne = true;
+        skater.jumpSource = source;
         const fromSnowbank = source === "snowbank";
-        skater.vel.y = fromSnowbank ? 17.5 : 14.5;
+        skater.vel.y = fromSnowbank ? 17.5 : 8.5;
         skater.splitState = fromSnowbank && gameMode !== "race" ? "ready" : null;
         skater.splitPose = 0;
         skater.spinAngle = 0;
@@ -3067,7 +3068,7 @@
         ) {
           startJump("space");
           spawnIceParticles(skater.pos, 14, 0xffffff);
-        } else if (e.code === "KeyS" && !e.repeat && skater.isAirborne && skater.flipState === null) {
+        } else if (e.code === "KeyS" && !e.repeat && skater.jumpSource === "snowbank" && skater.flipState === null) {
           skater.flipState = "tucked";
           trickFeedEl.textContent = "Release S when your blades come back under you.";
         } else if (e.code === "KeyE" && !e.repeat && !skater.isAirborne) {
@@ -3205,7 +3206,7 @@
         skater.isBraking = false;
         skater.spinAngle = 0;
         skater.tilt = 0;
-        skater.isAirborne = false;
+        skater.jumpSource = null;
         skater.splitState = null;
         skater.splitPose = 0;
         skater.duckPose = 0;
@@ -3484,7 +3485,8 @@
 
         const turnInput = canSkate ? steeringInput() : 0;
 
-        if (skater.isAirborne && !racing) {
+        const trickJump = skater.jumpSource === "snowbank" && !racing && !soccer;
+        if (trickJump) {
           const timeToLand = (skater.vel.y + Math.sqrt(skater.vel.y ** 2 + 2 * gravity * skater.pos.y)) / gravity;
           const airDt = Math.min(dt, timeToLand);
           if (skater.flipState === "tucked") {
@@ -3571,7 +3573,7 @@
         if (skater.pos.y <= 0 && skater.isAirborne) {
           skater.pos.y = 0;
           skater.vel.y = 0;
-          skater.isAirborne = false;
+          skater.jumpSource = null;
           skater.spinAngle = 0;
           skater.tilt = 0;
 
@@ -3582,14 +3584,14 @@
           skater.splitState = null;
           skater.splitPose = 0;
           resetBackflip();
-          if (!racing && wipedOut) {
+          if (trickJump && wipedOut) {
             skater.fall = 1;
             skater.flipPitch = -Math.PI / 2;
             skater.vel.multiplyScalar(0.4);
             trickFeedEl.textContent = "Backflip wipeout";
             sound.playLand(false);
             spawnIceParticles(skater.pos, 18, 0xe4f7ff);
-          } else if (!racing && (rotations || split || backflip)) {
+          } else if (trickJump && (rotations || split || backflip)) {
             const tricks = [];
             if (rotations) tricks.push(rotations === 2 ? "720° double" : `${rotations * 360}° spin`);
             if (split) tricks.push("split jump");
