@@ -9,6 +9,7 @@ window.RaceUI = (() => {
     crystal: {name: "Crystal Rush", description: "One minute to collect crystals and land tricks. Highest score wins."},
     tricks: {name: "Freestyle", description: "Two minutes to score with three-turns, shoot-the-duck and midair combos."},
     race: {name: "Track Race", description: "Three laps of Switchback Circuit. First across the line wins."},
+    soccer: {name: "Ice Soccer", description: "A 90-second match. Party skaters split evenly between teams; kick into the opposing goal, but collisions cost a team goal. Snow mounds bounce shots up."},
   };
 
   function isGameMode(mode) {
@@ -32,7 +33,8 @@ window.RaceUI = (() => {
 
   function showLobby(mode) {
     el("waiting-subtitle").textContent = modes[mode].description;
-    el("host-start-match-btn").textContent = mode === "race" ? "Start race" : "Start " + modeName(mode);
+    el("host-start-match-btn").textContent = mode === "race" ? "Start race" :
+      mode === "soccer" ? "Start match" : "Start " + modeName(mode);
   }
 
   function setMode(mode) {
@@ -184,7 +186,7 @@ window.RaceUI = (() => {
       const mode = selectedMode();
       const race = mode === "race";
       subtitle.textContent = mode === "crystal" ? original : modes[mode].description;
-      el("solo-btn").textContent = race ? "Race solo" : "Skate solo";
+      el("solo-btn").textContent = race ? "Race solo" : mode === "soccer" ? "Play soccer" : "Skate solo";
     });
   });
 
