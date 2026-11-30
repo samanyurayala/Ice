@@ -9,7 +9,7 @@ window.RaceUI = (() => {
     crystal: {name: "Crystal Rush", description: "One minute to collect crystals and land tricks. Highest score wins."},
     tricks: {name: "Freestyle", description: "Two minutes to score with three-turns, shoot-the-duck and midair combos."},
     race: {name: "Track Race", description: "Three laps of Switchback Circuit. First across the line wins."},
-    soccer: {name: "Ice Soccer", description: "A 90-second match. Party skaters split evenly between teams; kick into the opposing goal, but collisions cost a team goal. Snow mounds bounce shots up."},
+    soccer: {name: "Ice Soccer", description: "Score in 90 seconds. Practice solo or play a team match with your party."},
   };
 
   function isGameMode(mode) {
@@ -39,6 +39,7 @@ window.RaceUI = (() => {
 
   function setMode(mode) {
     el("game-container").dataset.playMode = mode;
+    el("feed-label").textContent = mode === "soccer" ? "Match feed" : "Trick feed";
     previousOrder = "";
     previousCountdown = 0;
     goUntil = 0;

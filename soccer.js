@@ -1,16 +1,18 @@
 /* global THREE */
 window.SoccerGame = (() => {
   const GOAL_LINE = 64;
-  const GOAL_HALF_WIDTH = 5.1;
+  const GOAL_HALF_WIDTH = 7;
   const GOAL_HEIGHT = 3.8;
   const POST_WIDTH = .42;
   const POST_RADIUS = POST_WIDTH / 2;
   const BALL_RADIUS = 0.78;
-  const PLAYER_RADIUS = 1.05;
+  const DRIBBLE_REACH = 2.9;
+  const CARRY_DISTANCE = 2.15;
   const RINK_LIMIT = 70;
   const MOUND_OFFSET = 6.5;
   const MOUND_RADIUS_X = 5.1;
   const MOUND_RADIUS_Z = 2.6;
+  const MOUND_WING = 11;
   const MOUND_HEIGHT = 1.6;
   const GRAVITY = 24;
 
@@ -62,10 +64,11 @@ window.SoccerGame = (() => {
       const netPoints = [];
       const backZ = z + direction * 3.2;
       for (const x of [-GOAL_HALF_WIDTH, -GOAL_HALF_WIDTH / 2, 0, GOAL_HALF_WIDTH / 2, GOAL_HALF_WIDTH]) {
-        netPoints.push(x, 0, z, x, GOAL_HEIGHT, z, x, 0, backZ, x, GOAL_HEIGHT, backZ);
+        netPoints.push(x, GOAL_HEIGHT, z, x, GOAL_HEIGHT, backZ, x, 0, backZ, x, GOAL_HEIGHT, backZ);
       }
       for (const y of [0, GOAL_HEIGHT / 2, GOAL_HEIGHT]) {
-        netPoints.push(-GOAL_HALF_WIDTH, y, z, GOAL_HALF_WIDTH, y, z,
+        netPoints.push(-GOAL_HALF_WIDTH, y, z, -GOAL_HALF_WIDTH, y, backZ,
+          GOAL_HALF_WIDTH, y, z, GOAL_HALF_WIDTH, y, backZ,
           -GOAL_HALF_WIDTH, y, backZ, GOAL_HALF_WIDTH, y, backZ);
       }
       const netGeometry = new THREE.BufferGeometry();
@@ -82,7 +85,7 @@ window.SoccerGame = (() => {
     for (const direction of [-1, 1]) {
       const mound = new THREE.Mesh(moundGeometry, moundMaterial);
       mound.scale.set(MOUND_RADIUS_X, MOUND_HEIGHT, MOUND_RADIUS_Z);
-      mound.position.set(0, 0, direction * (GOAL_LINE - MOUND_OFFSET));
+      mound.position.set(direction * MOUND_WING, 0, direction * (GOAL_LINE - MOUND_OFFSET));
       mound.receiveShadow = true;
       group.add(mound);
     }
@@ -105,142 +108,123 @@ window.SoccerGame = (() => {
     ball.castShadow = true;
     ball.position.y = BALL_RADIUS;
     group.add(ball);
+    const aimGuide = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 5),
+        new THREE.Vector3(-.55, 0, 4.25), new THREE.Vector3(0, 0, 5),
+        new THREE.Vector3(.55, 0, 4.25), new THREE.Vector3(0, 0, 5),
+      ]),
+      new THREE.LineBasicMaterial({color:0x163d50}),
+    );
+    aimGuide.visible = false;
+    group.add(aimGuide);
     scene.add(group);
 
-    let x = 0, y = BALL_RADIUS, z = 0, vx = 0, vy = 0, vz = 0, lastTouchId = null;
+    let x = 0, y = BALL_RADIUS, z = 0, vx = 0, vy = 0, vz = 0;
+    let lastTouchId = null, carrierId = null, pickupDelay = 0, snapshotAge = 0;
     function placeBall() {
       ball.position.set(x, y, z);
     }
     function reset() {
       x = z = vx = vy = vz = 0;
       y = BALL_RADIUS;
-      lastTouchId = null;
+      carrierId = lastTouchId = null;
+      pickupDelay = snapshotAge = 0;
+      aimGuide.visible = false;
       placeBall();
     }
-    function kick(position, heading, playerId) {
-      if (Math.hypot(position.x - x, position.z - z) > 4.2) return false;
-      vx += Math.sin(heading) * 17;
-      vz += Math.cos(heading) * 17;
-      const speed = Math.hypot(vx, vz);
-      if (speed > 24) {
-        vx *= 24 / speed;
-        vz *= 24 / speed;
+    function kick(position, heading, playerId, attackingEnd = 0) {
+      if (!Number.isFinite(heading) || y > 2.3 || (carrierId !== null && carrierId !== playerId)) return false;
+      if (carrierId !== playerId && ((lastTouchId === playerId && pickupDelay > 0) ||
+          Math.hypot(position.x - x, position.z - z) > DRIBBLE_REACH + 0.65)) return false;
+
+      let aim = heading;
+      const end = attackingEnd || (Math.cos(heading) > 0 ? 1 : -1);
+      const dz = end * GOAL_LINE - z;
+      if (Math.abs(dz) < 34 && dz * Math.cos(heading) > 0) {
+        const postMargin = GOAL_HALF_WIDTH - BALL_RADIUS - POST_WIDTH;
+        const goalX = Math.max(-postMargin, Math.min(postMargin, x + dz * Math.tan(heading)));
+        const target = Math.atan2(goalX - x, dz);
+        const correction = Math.atan2(Math.sin(target - heading), Math.cos(target - heading));
+        if (Math.abs(correction) < 0.20) aim += correction;
       }
+      carrierId = null;
       lastTouchId = playerId;
+      pickupDelay = 0.45;
+      vx = Math.sin(aim) * 37;
+      vz = Math.cos(aim) * 37;
+      vy = 0;
       return true;
     }
-    function transferPlayerMomentum(position, velocity, playerId, maxDistance) {
-      const dx = x - position.x, dz = z - position.z;
-      const distance = Math.hypot(dx, dz);
-      if (distance > maxDistance) return false;
-      const nx = distance > 1e-6 ? dx / distance : -velocity.x / (Math.hypot(velocity.x, velocity.z) || 1);
-      const nz = distance > 1e-6 ? dz / distance : -velocity.z / (Math.hypot(velocity.x, velocity.z) || 1);
-      const approach = (velocity.x - vx) * nx + (velocity.z - vz) * nz;
-      if (approach <= .35) return false;
-      const tangentSpeed = velocity.x * -nz + velocity.z * nx;
-      vx += nx * approach * 1.35 - nz * tangentSpeed * .12;
-      vz += nz * approach * 1.35 + nx * tangentSpeed * .12;
-      const speed = Math.hypot(vx, vz);
-      if (speed > 27) {
-        vx *= 27 / speed;
-        vz *= 27 / speed;
-      }
-      lastTouchId = playerId;
-      return true;
-    }
-    function collidePlayer(position, velocity, playerId, authoritative, previousX, previousZ) {
-      if (y > 2.8) return null;
-      const startX = Number.isFinite(previousX) ? previousX : position.x;
-      const startZ = Number.isFinite(previousZ) ? previousZ : position.z;
-      const moveX = position.x - startX, moveZ = position.z - startZ;
-      const moveLengthSq = moveX * moveX + moveZ * moveZ;
-      const t = moveLengthSq
-        ? Math.max(0, Math.min(1, ((x - startX) * moveX + (z - startZ) * moveZ) / moveLengthSq))
-        : 1;
-      const contactX = startX + moveX * t, contactZ = startZ + moveZ * t;
-      const dx = contactX - x, dz = contactZ - z;
-      const distance = Math.hypot(dx, dz);
-      const contactDistance = BALL_RADIUS + PLAYER_RADIUS;
-      if (distance >= contactDistance) return null;
 
-      const nx = distance > 1e-6 ? dx / distance : -velocity.x / (Math.hypot(velocity.x, velocity.z) || 1);
-      const nz = distance > 1e-6 ? dz / distance : -velocity.z / (Math.hypot(velocity.x, velocity.z) || 1);
-      position.x = x + nx * contactDistance;
-      position.z = z + nz * contactDistance;
+    function findCarrier(players, step) {
+      pickupDelay = Math.max(0, pickupDelay - step);
+      let carrier = players.find(player => player.id === carrierId);
+      if (!carrier) carrierId = null;
+      if (y > BALL_RADIUS + 0.85 || (carrier && pickupDelay > 0)) return carrier;
 
-      const towardBallX = -nx, towardBallZ = -nz;
-      const approach = (velocity.x - vx) * towardBallX + (velocity.z - vz) * towardBallZ;
-      let hit = false;
-      const impactVx = velocity.x, impactVz = velocity.z;
-      if (approach > .35) {
-        if (authoritative) {
-          hit = transferPlayerMomentum(
-            {x:contactX, z:contactZ}, velocity, playerId, contactDistance + .1,
-          );
-        } else hit = true;
-        velocity.x -= towardBallX * approach * 1.2;
-        velocity.z -= towardBallZ * approach * 1.2;
-      }
-      return hit ? {x:contactX, z:contactZ, vx:impactVx, vz:impactVz, playerId} : null;
-    }
-    function hitByPlayer(position, velocity, playerId) {
-      if (y > 2.8) return false;
-      return transferPlayerMomentum(position, velocity, playerId, 4.6);
-    }
-    function bounceOffPlayers(players) {
-      if (y > 2.8) return;
+      let closest = carrier ? 1.75 : DRIBBLE_REACH;
+      let next = null;
       for (const player of players) {
-        const dx = x - player.x, dz = z - player.z;
-        const distance = Math.hypot(dx, dz);
-        const reach = BALL_RADIUS + PLAYER_RADIUS;
-        if (distance >= reach) continue;
-        const nx = distance > 1e-6 ? dx / distance :
-          -(player.vx || 0) / (Math.hypot(player.vx || 0, player.vz || 0) || 1);
-        const nz = distance > 1e-6 ? dz / distance :
-          -(player.vz || 0) / (Math.hypot(player.vx || 0, player.vz || 0) || 1);
-        x = player.x + nx * reach;
-        z = player.z + nz * reach;
-        const closing = (player.vx - vx) * nx + (player.vz - vz) * nz;
-        if (closing > .35) {
-          vx += nx * closing * 1.35;
-          vz += nz * closing * 1.35;
-          const speed = Math.hypot(vx, vz);
-          if (speed > 27) {
-            vx *= 27 / speed;
-            vz *= 27 / speed;
-          }
-          lastTouchId = player.id;
+        if (carrier && (player.id === carrierId || (carrier.team && player.team === carrier.team))) continue;
+        if (pickupDelay > 0 && player.id === lastTouchId) continue;
+        const distance = Math.hypot(player.x - x, player.z - z);
+        if (distance < closest) {
+          closest = distance;
+          next = player;
         }
       }
+      if (next) {
+        carrier = next;
+        carrierId = lastTouchId = next.id;
+        pickupDelay = 0.4;
+      }
+      return carrier;
+    }
+
+    function carry(player, step) {
+      const dx = player.x + Math.sin(player.heading) * CARRY_DISTANCE - x;
+      const dz = player.z + Math.cos(player.heading) * CARRY_DISTANCE - z;
+      const reach = 46 * step;
+      const fraction = Math.min(1, reach / (Math.hypot(dx, dz) || 1));
+      vx = dx * fraction / step;
+      vz = dz * fraction / step;
+      vy = 0;
+      y = BALL_RADIUS;
     }
     function bounceOffMounds() {
       for (const direction of [-1, 1]) {
         const centerZ = direction * (GOAL_LINE - MOUND_OFFSET);
-        const nx = x / MOUND_RADIUS_X;
+        const nx = (x - direction * MOUND_WING) / MOUND_RADIUS_X;
         const nz = (z - centerZ) / MOUND_RADIUS_Z;
         const distanceSq = nx * nx + nz * nz;
         if (distanceSq >= 1) continue;
         const surface = MOUND_HEIGHT * Math.sqrt(1 - distanceSq);
         if (y - BALL_RADIUS > surface || vy > .5) continue;
         y = surface + BALL_RADIUS;
+        carrierId = null;
         vy = Math.min(11.2, 8.2 + Math.hypot(vx, vz) * .09);
         vx *= .88;
         vz = vz * .88 + direction * 1.1;
       }
     }
     function update(dt, players = []) {
+      if (!(dt > 0)) return;
       const steps = Math.max(1, Math.ceil(dt / .025));
       const step = dt / steps;
       for (let i = 0; i < steps; i++) {
+        const carrier = findCarrier(players, step);
+        if (carrier) carry(carrier, step);
         const previousZ = z;
         x += vx * step;
         z += vz * step;
         y += vy * step;
         vy -= GRAVITY * step;
-        const friction = Math.pow(.9998, step * 60);
-        vx *= friction;
-        vz *= friction;
-        bounceOffPlayers(players);
+        if (!carrier) {
+          const friction = Math.pow(y <= BALL_RADIUS + .05 ? .48 : .94, step);
+          vx *= friction;
+          vz *= friction;
+        }
         bounceOffMounds();
         if (y < BALL_RADIUS) {
           y = BALL_RADIUS;
@@ -260,6 +244,8 @@ window.SoccerGame = (() => {
             z = goalZ + nz * reach;
             const intoPost = vx * nx + vz * nz;
             if (intoPost < 0) {
+              carrierId = null;
+              pickupDelay = 0.25;
               vx -= 1.65 * intoPost * nx;
               vz -= 1.65 * intoPost * nz;
             }
@@ -299,10 +285,10 @@ window.SoccerGame = (() => {
       placeBall();
     }
     function state() {
-      return {x, y, z, vx, vy, vz, lastTouchId};
+      return {x, y, z, vx, vy, vz, lastTouchId, carrierId};
     }
     function applyState(data) {
-      if (![data.x, data.z, data.vx, data.vz].every(Number.isFinite)) return;
+      if (!data || ![data.x, data.z, data.vx, data.vz].every(Number.isFinite)) return;
       x = data.x;
       y = Number.isFinite(data.y) ? Math.max(BALL_RADIUS, data.y) : BALL_RADIUS;
       z = data.z;
@@ -310,12 +296,35 @@ window.SoccerGame = (() => {
       vy = Number.isFinite(data.vy) ? data.vy : 0;
       vz = data.vz;
       lastTouchId = typeof data.lastTouchId === "string" ? data.lastTouchId : null;
-      placeBall();
+      carrierId = typeof data.carrierId === "string" ? data.carrierId : null;
+      snapshotAge = 0;
+      if (Math.hypot(ball.position.x - x, ball.position.z - z) > 8) placeBall();
+    }
+    function drawGuest(dt, players) {
+      snapshotAge = Math.min(snapshotAge + dt, .10);
+      const carrier = players.find(player => player.id === carrierId);
+      const targetX = carrier ? carrier.x + Math.sin(carrier.heading) * CARRY_DISTANCE : x + vx * snapshotAge;
+      const targetZ = carrier ? carrier.z + Math.cos(carrier.heading) * CARRY_DISTANCE : z + vz * snapshotAge;
+      const blend = 1 - Math.exp(-30 * dt);
+      const oldX = ball.position.x, oldZ = ball.position.z;
+      ball.position.x += (targetX - oldX) * blend;
+      ball.position.z += (targetZ - oldZ) * blend;
+      const targetY = Math.max(BALL_RADIUS, y + vy * snapshotAge - .5 * GRAVITY * snapshotAge ** 2);
+      ball.position.y += (targetY - ball.position.y) * blend;
+      ball.rotation.x += (ball.position.z - oldZ) / BALL_RADIUS;
+      ball.rotation.z -= (ball.position.x - oldX) / BALL_RADIUS;
+    }
+    function showAim(id, heading) {
+      aimGuide.visible = carrierId === id;
+      if (aimGuide.visible) {
+        aimGuide.position.set(ball.position.x, .07, ball.position.z);
+        aimGuide.rotation.y = heading;
+      }
     }
     function show(visible) {
       group.visible = visible;
     }
-    return {reset, kick, collidePlayer, hitByPlayer, update, state, applyState, show};
+    return {reset, kick, update, state, applyState, drawGuest, showAim, show};
   }
 
   return {create};

@@ -7,7 +7,7 @@
 .mode-picker legend { margin: 0 0 7px; padding: 0; }
 .mode-options {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border: 1px solid #627982;
@@ -20,9 +20,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: 3px;
-  min-height: 46px;
+  gap: 6px;
+  min-height: 34px;
   height: 100%;
   padding: 4px 2px;
   border-radius: 2px;
@@ -40,31 +39,7 @@
 #game-container[data-play-mode="race"] .race-controls { display: inline; }
 #game-container[data-play-mode="soccer"] .crystal-controls { display: none; }
 #game-container[data-play-mode="soccer"] .soccer-controls { display: inline; }
-#game-container:not([data-play-mode="soccer"]) .soccer-controls { display: none; }
 .soccer-controls { display: none; }
-#soccer-status, #soccer-leave { display: none; }
-#game-container[data-play-mode="soccer"]:not(:has(.overlay-screen:not(.hidden))) #soccer-status {
-  display: block;
-  position: absolute;
-  top: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 11;
-  color: #ffcf84;
-  font: 700 .98rem/1.2 var(--display);
-  letter-spacing: .08em;
-  text-shadow: 0 2px 8px #10232b;
-}
-#game-container[data-play-mode="soccer"]:not(:has(.overlay-screen:not(.hidden))) #soccer-leave {
-  display: block;
-  position: absolute;
-  right: 24px;
-  top: 24px;
-  z-index: 11;
-  min-height: 32px;
-  font-size: .88rem;
-  padding: 6px 12px;
-}
 #game-container[data-play-mode="race"]:not(:has(.overlay-screen:not(.hidden))) #race-hud {
   display: flex;
   position: absolute;

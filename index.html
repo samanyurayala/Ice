@@ -482,14 +482,14 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=soccer-mode" />
-    <link rel="stylesheet" href="./race.css?v=soccer-mode" />
-    <script src="./race-ui.js?v=soccer-mode"></script>
+    <link rel="stylesheet" href="./aurora.css?v=soccer-layout" />
+    <link rel="stylesheet" href="./race.css?v=soccer-layout" />
+    <script src="./race-ui.js?v=soccer-layout"></script>
     <script src="./arena.js"></script>
     <script src="./race-art.js"></script>
     <script src="./race.js?v=race-obstacles"></script>
     <script src="./rock-contact.js"></script>
-    <script src="./soccer.js?v=first-match"></script>
+    <script src="./soccer.js?v=dribble"></script>
   </head>
   <body>
     <div id="game-container">
@@ -505,7 +505,7 @@
 
         <div class="hud-box" id="trick-feed-container">
           <div class="hud-label trick-feed-heading">
-            <span>Trick feed</span>
+            <span id="feed-label">Trick feed</span>
             <div id="duck-balance" role="meter" aria-label="Shoot-the-duck balance. A moves left. D moves right."
               aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" hidden>
               <span aria-hidden="true">A ←</span>
@@ -544,8 +544,6 @@
         </div>
         <div id="race-cue" role="status" hidden></div>
       </div>
-      <div id="soccer-status" role="status" aria-live="polite"></div>
-      <button type="button" id="soccer-leave" class="btn btn-secondary">Leave soccer</button>
 
       <div id="controls-hint">
         <span class="crystal-controls">
@@ -563,10 +561,10 @@
           &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
         </span>
         <span class="soccer-controls">
-          <span class="key">W</span>/<span class="key">↑</span> Push off
+          <span class="key">W</span>/<span class="key">↑</span> Skate to the ball to dribble
           &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> /
           <span class="key">←</span><span class="key">→</span> Steer
-          &nbsp;|&nbsp; <span class="key">SPACE</span> Kick
+          &nbsp;|&nbsp; <span class="key">SPACE</span> Shoot
           &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
         </span>
       </div>
@@ -662,28 +660,28 @@
                     <input type="radio" name="party-mode" value="crystal" aria-labelledby="party-crystal-name" aria-describedby="party-crystal-format" checked />
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 9-7 11-7-11zM5 11h14m-7-9-2 9 2 11 2-11z"/></svg>
-                      <span><strong id="party-crystal-name">Crystal rush</strong><small id="party-crystal-format">60-second score run</small></span>
+                      <span><strong id="party-crystal-name">Crystal rush</strong><small id="party-crystal-format">60 seconds</small></span>
                     </span>
                   </label>
                   <label>
                     <input type="radio" name="party-mode" value="tricks" aria-labelledby="party-tricks-name" aria-describedby="party-tricks-format" />
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19c5 2 13 2 18-1M5 15c4 0 9-4 9-8 0-3-4-4-6-2-2 3 1 6 5 6h6m-3-3 3 3-3 3"/></svg>
-                      <span><strong id="party-tricks-name">Freestyle</strong><small id="party-tricks-format">2-minute trick run</small></span>
+                      <span><strong id="party-tricks-name">Freestyle</strong><small id="party-tricks-format">2 minutes</small></span>
                     </span>
                   </label>
                   <label>
                     <input type="radio" name="party-mode" value="race" aria-labelledby="party-race-name" aria-describedby="party-race-format" />
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V4m0 0c5-4 10 4 16 0v9c-6 4-11-4-16 0"/><path d="M9 4v8m5-6v8M4 8c5-4 10 4 16 0"/></svg>
-                      <span><strong id="party-race-name">Track race</strong><small id="party-race-format">3 laps on Switchback Circuit</small></span>
+                      <span><strong id="party-race-name">Track race</strong><small id="party-race-format">3 laps</small></span>
                     </span>
                   </label>
                   <label>
                     <input type="radio" name="party-mode" value="soccer" aria-labelledby="party-soccer-name" aria-describedby="party-soccer-format" />
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 3 2v4l-3 2-3-2V9zm0-2v2m8 5-5-1m-6 0-5 1m10 2 2 4m-8-4-2 4"/></svg>
-                      <span><strong id="party-soccer-name">Ice soccer</strong><small id="party-soccer-format">90-second goal match</small></span>
+                      <span><strong id="party-soccer-name">Ice soccer</strong><small id="party-soccer-format">90 seconds</small></span>
                     </span>
                   </label>
                 </div>
@@ -1295,12 +1293,8 @@
       let finaleStarted = false;
       let finaleCrystals = [];
       const pendingRedClaims = new Set();
-      let soccerPenaltyUntil = 0;
       const collisionPenaltyTimes = new Map();
-      const authoritativeCollisionTimes = new Map();
       const soccerKickTimes = new Map();
-      const soccerContactTimes = new Map();
-      let lastSoccerContactSentAt = 0;
       const POINTS_PER_SPIN = 75;
       const SPLIT_POINTS = 75;
       const BACKFLIP_POINTS = 100;
@@ -1362,7 +1356,7 @@
         if (!scorerPlayer || !Number.isFinite(goalDirection)) return;
         const scoringTeam = goalDirection > 0 ? 1 : 2;
         soccerTeamScores[scoringTeam]++;
-        scorerPlayer.score = (scorerPlayer.score || 0) + 1;
+        if (scorerPlayer.team === scoringTeam) scorerPlayer.score = (scorerPlayer.score || 0) + 1;
         updateLiveLeaderboard();
         const scorer = playerId === myId ? myName : scorerPlayer.name;
         trickFeedEl.textContent = `Team ${scoringTeam} scored! ${scorer} touched the ball.`;
@@ -1375,28 +1369,6 @@
           type:"SOCCER_GOAL", roundId, playerId, scoringTeam,
           teamScores:{...soccerTeamScores},
           scores:Array.from(roomPlayers, ([id, player]) => [id, player.score]),
-        });
-      }
-
-      function applyAuthoritativeSoccerPenalty(idA, idB) {
-        if (!isHost || gameMode !== "soccer") return;
-        const key = [idA, idB].sort().join(":");
-        const now = performance.now();
-        const previous = authoritativeCollisionTimes.get(key);
-        if (previous !== undefined && now - previous < 1500) return;
-        authoritativeCollisionTimes.set(key, now);
-        const teams = new Set([roomPlayers.get(idA)?.team, roomPlayers.get(idB)?.team].filter(Boolean));
-        teams.forEach(team => {
-          soccerTeamScores[team] = Math.max(0, soccerTeamScores[team] - 1);
-        });
-        updateLiveLeaderboard();
-      }
-
-      function broadcastSoccerScores() {
-        if (!isMultiplayer || !isHost) return;
-        broadcastFromHost({
-          type:"SOCCER_SCORE", roundId,
-          teamScores:{...soccerTeamScores},
         });
       }
 
@@ -1416,23 +1388,16 @@
         if (previous !== undefined && now - previous < 1500) return;
         collisionPenaltyTimes.set(key, now);
         interruptGroundTricks();
-        const soccer = gameMode === "soccer";
-        if (!soccer) score = Math.max(0, score - 150);
-        if (soccer) {
-          soccerPenaltyUntil = Math.max(soccerPenaltyUntil, now + 2500);
-          if (isHost) applyAuthoritativeSoccerPenalty(idA, idB);
-        }
+        score = Math.max(0, score - 150);
         screenShake = 0.5;
         sound.playLand(false);
         spawnIceParticles(skater.pos, 16, 0xff4d6d);
         spawn3DPopup(
           skater.pos.clone().add(new THREE.Vector3(0, 3, 0)),
-          soccer ? "TEAM PENALTY" : "Bump −150",
+          "Bump −150",
           "#ff4d6d",
         );
-        trickFeedEl.textContent = soccer
-          ? "Player collision. Team goal penalty and 2.5 seconds."
-          : "Clipped another skater. −150";
+        trickFeedEl.textContent = "Clipped another skater. −150";
       }
 
       let lastTime = 0;
@@ -1609,9 +1574,10 @@
         }
         if (isMultiplayer && gameMode === "soccer") {
           lbHeaderEl.textContent = "Team goals";
+          const myTeam = roomPlayers.get(myId)?.team;
           leaderboardListEl.innerHTML = [1, 2].map(team => `
             <div class="lb-row team-score team-${team}">
-              <span class="lb-name">Team ${team}</span>
+              <span class="lb-name">Team ${team}${team === myTeam ? " · You" : ""}</span>
               <span>${soccerTeamScores[team]}</span>
             </div>
           `).join("");
@@ -2369,20 +2335,12 @@
           } else if (gameMode === "soccer" && data.type === "SOCCER_KICK") {
             const remote = remoteSkaters.get(id);
             const lastKick = soccerKickTimes.get(id);
-            if (!remote || remote.isAirborne || remote.pos.y > 1.1 ||
+            if (!remote || remote.isAirborne || remote.targetPos.y > 1.1 ||
                 (lastKick !== undefined && performance.now() - lastKick < 250)) return;
-            if (soccerGame.kick(remote.pos, remote.heading, id)) {
+            const heading = Number.isFinite(data.heading) ? data.heading : remote.targetHeading;
+            if (soccerGame.kick(remote.targetPos, heading, id, roomPlayers.get(id).team === 1 ? 1 : -1)) {
               soccerKickTimes.set(id, performance.now());
-            }
-          } else if (gameMode === "soccer" && data.type === "SOCCER_BALL_CONTACT") {
-            const remote = remoteSkaters.get(id);
-            const lastContact = soccerContactTimes.get(id);
-            if (!remote || ![data.x, data.z, data.vx, data.vz].every(Number.isFinite) ||
-                remote.isAirborne || remote.pos.distanceTo(new THREE.Vector3(data.x, 0, data.z)) > 6 ||
-                Math.hypot(data.vx, data.vz) > 35 ||
-                (lastContact !== undefined && performance.now() - lastContact < 180)) return;
-            if (soccerGame.hitByPlayer({x:data.x, z:data.z}, {x:data.vx, z:data.vz}, id)) {
-              soccerContactTimes.set(id, performance.now());
+              broadcastFromHost({type:"SOCCER_STATE", roundId, ball:soccerGame.state()});
             }
           } else if (gameMode === "crystal" && data.type === "RED_CLAIM") {
             acceptRedClaim(data.id, id);
@@ -2390,14 +2348,8 @@
             removeCrystalById(data.id);
             if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
             broadcastFromHost(data, id);
-          } else if (data.type === "PLAYER_COLLISION") {
-            if (gameMode === "soccer") {
-              if (data.idA !== id && data.idB !== id) return;
-              applyCollisionPenalty(data.idA, data.idB);
-              applyAuthoritativeSoccerPenalty(data.idA, data.idB);
-            }
+          } else if (gameMode !== "soccer" && data.type === "PLAYER_COLLISION") {
             broadcastFromHost(data, id);
-            if (gameMode === "soccer") broadcastSoccerScores();
           }
         });
       }
@@ -2558,17 +2510,14 @@
                 applySoccerTeamScores(data.teamScores);
                 const scorer = roomPlayers.get(data.playerId);
                 trickFeedEl.textContent = `Team ${data.scoringTeam} scored! ${scorer?.name || "Skater"} touched the ball.`;
-              } else if (gameMode === "soccer" && data.type === "SOCCER_SCORE") {
-                applySoccerTeamScores(data.teamScores);
-                trickFeedEl.textContent = "Penalty: player collision. Team goal deducted.";
               } else if (gameMode === "crystal" && data.type === "RED_TAKEN") {
                 if (!finaleStarted) beginFinale();
                 takeRedCrystal(data.id, data.playerId);
               } else if (gameMode === "crystal" && data.type === "CRYSTAL_TAKEN") {
                 removeCrystalById(data.id);
                 if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
-              } else if (data.type === "PLAYER_COLLISION") {
-                handleRemotePlayerCollision(data.idA, data.idB);
+              } else if (gameMode !== "soccer" && data.type === "PLAYER_COLLISION") {
+                applyCollisionPenalty(data.idA, data.idB);
               }
             }
           });
@@ -2683,11 +2632,6 @@
         setBodyPose(entry.rig, Number.isFinite(data.flipPitch) ? data.flipPitch : 0,
           Number.isFinite(data.flipTuck) ? Math.max(0, Math.min(1, data.flipTuck)) : 0,
           Number.isFinite(data.fall) ? Math.max(0, Math.min(1, data.fall)) : 0, entry.duckPose);
-      }
-
-      function handleRemotePlayerCollision(idA, idB) {
-        if (gameMode === "race") return;
-        applyCollisionPenalty(idA, idB);
       }
 
       /**
@@ -3101,12 +3045,13 @@
         keys[e.code] = true;
         if (gameMode === "race") return;
         if (gameMode === "soccer") {
-          if (e.code === "Space" && !e.repeat && !skater.isAirborne &&
-              performance.now() >= soccerPenaltyUntil) {
+          if (e.code === "Space" && !e.repeat && !skater.isAirborne) {
             if (isMultiplayer && !isHost) {
-              if (hostConn?.open) hostConn.send({type:"SOCCER_KICK", roundId});
-            } else if (soccerGame.kick(skater.pos, skater.heading, myId)) {
+              if (hostConn?.open) hostConn.send({type:"SOCCER_KICK", roundId, heading:skater.heading});
+            } else if (soccerGame.kick(skater.pos, skater.heading, myId,
+                isMultiplayer ? (roomPlayers.get(myId).team === 1 ? 1 : -1) : 0)) {
               trickFeedEl.textContent = "Shot!";
+              if (isMultiplayer) broadcastFromHost({type:"SOCCER_STATE", roundId, ball:soccerGame.state()});
             } else {
               trickFeedEl.textContent = "Skate closer to the ball to kick.";
             }
@@ -3208,20 +3153,16 @@
         const racing = gameMode === "race";
         RaceUI.setMode(gameMode);
         const exitLabel = isHost ? "Close party" : "Leave party";
-        const crystalExit = document.getElementById("crystal-leave");
-        crystalExit.hidden = !isMultiplayer || racing || gameMode === "soccer";
-        crystalExit.textContent = exitLabel;
-        document.getElementById("race-leave").textContent = isMultiplayer ? exitLabel : racing ? "Leave race" : "Leave soccer";
+        const rinkExit = document.getElementById("crystal-leave");
+        rinkExit.hidden = racing || (!isMultiplayer && gameMode !== "soccer");
+        rinkExit.textContent = isMultiplayer ? exitLabel : "Leave match";
+        document.getElementById("race-leave").textContent = isMultiplayer ? exitLabel : "Leave race";
         showCourse(racing);
         showSoccer(gameMode === "soccer");
         soccerGame?.reset();
-        soccerPenaltyUntil = 0;
         soccerTeamScores = {1:0, 2:0};
         collisionPenaltyTimes.clear();
-        authoritativeCollisionTimes.clear();
         soccerKickTimes.clear();
-        soccerContactTimes.clear();
-        lastSoccerContactSentAt = 0;
         soccerSendTimer = 0;
         if (racing) {
           const roster = isMultiplayer ? [...roomPlayers.values()] : [{id:myId, name:myName, colorIndex:0}];
@@ -3236,8 +3177,9 @@
         pendingRedClaims.clear();
         document.getElementById("rush-label").hidden = true;
         trickFeedEl.textContent = racing ? "" : gameMode === "soccer"
-          ? isMultiplayer ? "Team 1 attacks the far goal; Team 2 attacks the near goal. Collisions cost a team goal."
-            : "Kick the ball into either goal. Player collisions cost a goal."
+          ? isMultiplayer
+            ? `Attack the ${roomPlayers.get(myId).team === 1 ? "mint" : "gold"} goal. Skate to the ball to dribble.`
+            : "Skate to the ball to dribble. Aim for either goal and press Space."
           : "Skate into a curve. Tap E and hold the curve for a three-turn.";
 
         crystals.forEach((c) => {
@@ -3503,7 +3445,6 @@
         }
       }
       document.getElementById("race-leave").addEventListener("click", leaveRink);
-      document.getElementById("soccer-leave").addEventListener("click", leaveRink);
       document.getElementById("results-menu").addEventListener("click", leaveRink);
       pauseToggleBtn.addEventListener("click", openPauseMenu);
       resumeBtn.addEventListener("click", resumeGame);
@@ -3536,8 +3477,7 @@
         }
 
         // Controls
-        const soccerPenalized = soccer && performance.now() < soccerPenaltyUntil;
-        const canSkate = !raceLocked && !soccerPenalized && skater.fall === 0;
+        const canSkate = !raceLocked && skater.fall === 0;
         const pushForward = canSkate && (keys["KeyW"] || keys["ArrowUp"]);
         const pushBack = canSkate && (keys["KeyS"] || keys["ArrowDown"]);
         skater.isBraking = keys["ShiftLeft"] || keys["ShiftRight"];
@@ -3571,7 +3511,7 @@
           skater.minSpinAngle = Math.min(skater.minSpinAngle, skater.spinAngle);
           skater.maxSpinAngle = Math.max(skater.maxSpinAngle, skater.spinAngle);
         } else {
-          if (!duck) skater.heading += turnInput * (threeTurn ? 0.85 : 2.5) * dt;
+          if (!duck) skater.heading += turnInput * (threeTurn ? 0.85 : soccer ? 2.15 : 2.5) * dt;
           const targetTilt = duck ? duck.balance * skater.duckPose * 0.38 : -turnInput * 0.32;
           skater.tilt += (targetTilt - skater.tilt) * 10 * dt;
         }
@@ -3592,8 +3532,9 @@
           if (horizSpeed > 0.2) {
             const desiredVel = forward.clone().multiplyScalar(horizSpeed);
             if (skater.vel.dot(forward) < 0) desiredVel.negate();
-            skater.vel.x += (desiredVel.x - skater.vel.x) * 2.8 * dt;
-            skater.vel.z += (desiredVel.z - skater.vel.z) * 2.8 * dt;
+            const grip = soccer ? 6 : 2.8;
+            skater.vel.x += (desiredVel.x - skater.vel.x) * grip * dt;
+            skater.vel.z += (desiredVel.z - skater.vel.z) * grip * dt;
           }
 
           const damping = skater.isBraking
@@ -3607,7 +3548,7 @@
           }
         }
 
-        const maxSpeed = 30;
+        const maxSpeed = soccer ? 22 : 30;
         const currentSpeed = Math.hypot(skater.vel.x, skater.vel.z);
         if (currentSpeed > maxSpeed) {
           const scale = maxSpeed / currentSpeed;
@@ -3620,7 +3561,6 @@
           else updateThreeTurn(dt, turnInput, forwardSpeed);
         }
 
-        const previousSkaterX = skater.pos.x, previousSkaterZ = skater.pos.z;
         skater.pos.addScaledVector(skater.vel, dt);
         if (skater.isAirborne) {
           skater.pos.y -= 0.5 * gravity * dt * dt;
@@ -3675,17 +3615,6 @@
           }
         }
 
-        if (soccer && !skater.isAirborne) {
-          const contact = soccerGame.collidePlayer(
-            skater.pos, skater.vel, myId, !isMultiplayer || isHost, previousSkaterX, previousSkaterZ,
-          );
-          if (contact && isMultiplayer && !isHost && hostConn?.open &&
-              (!lastSoccerContactSentAt || performance.now() - lastSoccerContactSentAt >= 180)) {
-            lastSoccerContactSentAt = performance.now();
-            hostConn.send({type:"SOCCER_BALL_CONTACT", roundId, ...contact});
-          }
-        }
-
         // Rink Circular Snowbank Boundary Bounce
         const distFromCenter = Math.hypot(skater.pos.x, skater.pos.z);
         if (racing) {
@@ -3725,7 +3654,7 @@
         // Update All Remote Skaters & Check Player-to-Player Collisions
         const now = performance.now();
         const soccerActors = soccer ? [{
-          id:myId, x:skater.pos.x, z:skater.pos.z, vx:skater.vel.x, vz:skater.vel.z,
+          id:myId, x:skater.pos.x, z:skater.pos.z, heading:skater.heading, team:roomPlayers.get(myId)?.team,
         }] : [];
         if (isMultiplayer) {
           remoteSkaters.forEach((entry, remoteId) => {
@@ -3735,10 +3664,10 @@
 
             const rSpeed = entry.pos.distanceTo(prevPos) / Math.max(dt, 0.001);
             if (soccer && !entry.isAirborne && entry.pos.y < 1.1) {
+              const ballContactPos = isHost ? entry.targetPos : entry.pos;
               soccerActors.push({
-                id:remoteId, x:entry.pos.x, z:entry.pos.z,
-                vx:(entry.pos.x-prevPos.x)/Math.max(dt, .001),
-                vz:(entry.pos.z-prevPos.z)/Math.max(dt, .001),
+                id:remoteId, x:ballContactPos.x, z:ballContactPos.z,
+                heading:isHost ? entry.targetHeading : entry.heading, team:roomPlayers.get(remoteId)?.team,
               });
             }
             carveSkaterTrails(entry, rSpeed);
@@ -3766,23 +3695,22 @@
               entry.tagEl.style.display = "none";
             }
 
-            // Player-to-Player Collision Check (both lose 150 pts)
             const p2pDist = skater.pos.distanceTo(entry.pos);
             const bothGrounded =
               !skater.isAirborne &&
               !entry.isAirborne &&
               skater.pos.y < 1 &&
               entry.pos.y < 1;
-            if (racing && bothGrounded && p2pDist < 1.4 && !raceLocked &&
-                raceRunners.get(remoteId)?.finishMs == null) {
+            const activeRacers = racing && !raceLocked && raceRunners.get(remoteId)?.finishMs == null;
+            if ((activeRacers || soccer) && bothGrounded && p2pDist < 1.4) {
               const away = skater.pos.clone().sub(entry.pos);
               if (away.lengthSq() === 0) away.x = myId < remoteId ? -1 : 1;
               away.normalize();
               skater.pos.addScaledVector(away, (1.4-p2pDist)*.55);
               const closing = skater.vel.dot(away);
-              if (closing < 0) skater.vel.addScaledVector(away, -1.2*closing);
-              raceCourse.constrain(skater.pos, skater.vel);
-            } else if (!racing &&
+              if (closing < 0) skater.vel.addScaledVector(away, -closing * (soccer ? 0.45 : 1.2));
+              if (racing) raceCourse.constrain(skater.pos, skater.vel);
+            } else if (!racing && !soccer &&
               p2pDist < 1.4 &&
               bothGrounded &&
               now - (entry.lastCollisionTime || 0) > 1500
@@ -3802,7 +3730,6 @@
               };
               if (isHost) broadcastFromHost(collisionMsg);
               else if (hostConn && hostConn.open) hostConn.send(collisionMsg);
-              if (isHost && soccer) broadcastSoccerScores();
             }
           });
 
@@ -3823,7 +3750,7 @@
               isAirborne: skater.isAirborne,
               isBraking: skater.isBraking,
               ...(racing ? {} : {
-                score,
+                score: soccer ? roomPlayers.get(myId)?.score || 0 : score,
                 turnYaw: skater.turnYaw,
                 turnPose: skater.turnPose,
                 duckPose: skater.duckPose,
@@ -3836,7 +3763,7 @@
 
             if (isHost) {
               const me = roomPlayers.get(myId);
-              if (me && !racing) me.score = score;
+              if (me && !racing && !soccer) me.score = score;
               broadcastFromHost(statePayload);
             } else if (hostConn && hostConn.open) {
               hostConn.send(statePayload);
@@ -3845,21 +3772,15 @@
         }
 
         if (soccer) {
-          const teamScore = isMultiplayer
-            ? `Team 1 ${soccerTeamScores[1]} — Team 2 ${soccerTeamScores[2]}`
-            : "";
-          const penalty = soccerPenalized
-            ? `Penalty · ${((soccerPenaltyUntil - performance.now()) / 1000).toFixed(1)}s`
-            : "";
-          document.getElementById("soccer-status").textContent = [teamScore, penalty].filter(Boolean).join(" · ");
           if (!isMultiplayer || isHost) {
             soccerGame.update(dt, soccerActors);
             soccerSendTimer += dt;
-            if (isMultiplayer && soccerSendTimer >= .08) {
+            if (isMultiplayer && soccerSendTimer >= .05) {
               soccerSendTimer = 0;
               broadcastFromHost({type:"SOCCER_STATE", roundId, ball:soccerGame.state()});
             }
-          }
+          } else soccerGame.drawGuest(dt, soccerActors);
+          soccerGame.showAim(myId, skater.heading);
         }
 
         // Crystal Collisions & Animation
@@ -3980,10 +3901,12 @@
         snowParticles.geometry.attributes.position.needsUpdate = true;
 
         // Smooth Dynamic Third-Person Follow Camera
+        const followDistance = soccer ? 14 : 11.5;
+        const shoulderOffset = soccer ? 3.2 : 0;
         const camOffset = new THREE.Vector3(
-          -Math.sin(skater.heading) * 11.5,
-          6.2 + skater.pos.y * 0.35,
-          -Math.cos(skater.heading) * 11.5,
+          -Math.sin(skater.heading) * followDistance + Math.cos(skater.heading) * shoulderOffset,
+          (soccer ? 11 : 6.2) + skater.pos.y * 0.35,
+          -Math.cos(skater.heading) * followDistance - Math.sin(skater.heading) * shoulderOffset,
         );
         const desiredCamPos = skater.pos.clone().add(camOffset);
         camera.position.lerp(desiredCamPos, 1 - Math.pow(0.015, dt));

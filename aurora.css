@@ -195,16 +195,17 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 }
 .party-teamsheet > * { min-width: 0; min-height: 0; }
 .party-teamsheet .hud-label { margin: 0 0 9px; }
-.party-mode-options { display: grid; gap: 6px; }
+.party-mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .party-mode-options label { display: block; position: relative; }
 .party-mode-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .party-mode-choice {
-  display: flex; align-items: center; gap: 11px; padding: 9px 11px;
+  display: flex; align-items: center; justify-content: center; flex-direction: column;
+  height: 100%; gap: 4px; padding: 6px 3px; text-align: center;
   border: 1px solid #58727a; border-radius: 2px; cursor: pointer; background: #102431; color: #e0ebeb;
 }
 .party-mode-choice svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .party-mode-choice :is(strong,small) { display: block; }
-.party-mode-choice strong { font: 700 1.18rem/1.1 var(--display); letter-spacing: .045em; text-transform: uppercase; }
+.party-mode-choice strong { font: 700 1.04rem/1.1 var(--display); letter-spacing: .035em; text-transform: uppercase; }
 .party-mode-choice small { margin-top: 2px; font: 600 .75rem/1.3 var(--interface); }
 .party-mode-options input:enabled + .party-mode-choice:hover { border-color: var(--ice); }
 .party-mode-options input:checked + .party-mode-choice { background: var(--ice); color: var(--ink); border-color: var(--ice); }
@@ -343,6 +344,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 @media (min-width: 851px) {
   #game-container:not([data-play-mode="race"]) #controls-hint { max-width: calc(100% - 300px); }
 }
+@media (min-width: 851px) and (max-height: 710px) {
+  .party-mode-choice svg { display: none; }
+}
 @media (max-width: 850px) {
   #game-container:not([data-play-mode="race"]) #controls-hint { bottom: 66px; max-width: calc(100% - 24px); }
   #waiting-room-screen .party-board { width: min(560px, 100%); }
@@ -354,7 +358,6 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
   .party-teamsheet[data-panel="lobby-mode"] > :not(#lobby-mode),
   .party-teamsheet[data-panel="lobby-chat"] > :not(#lobby-chat) { display: none; }
   .party-mode-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .party-mode-choice { flex-direction: column; text-align: center; gap: 4px; padding: 7px 3px; height: 100%; }
   #controls-hint { left: 12px; transform: none; max-width: calc(100% - 138px); }
   #leaderboard-box { min-width: min(21vw, 180px); }
 }
@@ -389,6 +392,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
   #manual-invite { padding: 4px 8px; }
   #invite-feedback { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   #party-status { margin: 0 12px 4px; }
+}
+@media (max-width: 490px) {
+  .party-mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .party-mode-choice { flex-direction: row; justify-content: flex-start; text-align: left; gap: 7px; padding: 5px 7px; }
 }
 @media (max-height: 440px) {
   #waiting-room-screen { padding-block: 6px; }
