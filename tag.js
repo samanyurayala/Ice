@@ -2,16 +2,104 @@
 window.IceTag = (() => {
   const duration = 90;
   const grace = 2;
+  const reach = 1.65;
+  const height = 1.75;
+  const rewindMs = 800;
+  const maxGapMs = 300;
+  const sampleIntervalMs = 32;
+  const maxSamples = 48;
+
+  function contactTime(a, b, c, d, radius = reach, halfHeight = height) {
+    const y = a.y - c.y, dy = b.y - d.y - y;
+    let start = 0, end = 1;
+    if (dy === 0) {
+      if (Math.abs(y) >= halfHeight) return -1;
+    } else {
+      const enter = (-halfHeight - y) / dy, exit = (halfHeight - y) / dy;
+      start = Math.max(0, Math.min(enter, exit));
+      end = Math.min(1, Math.max(enter, exit));
+      if (start >= end) return -1;
+    }
+    const x = a.x - c.x, z = a.z - c.z;
+    const dx = b.x - d.x - x, dz = b.z - d.z - z;
+    const length = dx * dx + dz * dz;
+    const t = length ? Math.max(start, Math.min(end, -(x * dx + z * dz) / length)) : start;
+    return (x + t * dx) ** 2 + (z + t * dz) ** 2 <= radius * radius ? t : -1;
+  }
+
+  function contactPoint(beforeIt, it, beforeOther, other) {
+    const t = contactTime(beforeIt, it, beforeOther, other);
+    if (t < 0) return null;
+    return {
+      x: beforeIt.x + t * (it.x - beforeIt.x),
+      y: beforeIt.y + t * (it.y - beforeIt.y),
+      z: beforeIt.z + t * (it.z - beforeIt.z),
+    };
+  }
+
+  class RecentPath {
+    constructor() {
+      this.samples = Array.from({length:maxSamples}, () => ({}));
+      this.first = 0;
+      this.count = 0;
+    }
+
+    at(index) {
+      return this.samples[(this.first + index) % maxSamples];
+    }
+
+    record(pos, now) {
+      while (this.count && this.at(0).end < now - rewindMs) {
+        this.first = (this.first + 1) % maxSamples;
+        this.count--;
+      }
+      const last = this.count ? this.at(this.count - 1) : null;
+      if (last && last.x === pos.x && last.y === pos.y && last.z === pos.z && now - last.end <= maxGapMs) {
+        last.end = now;
+        return;
+      }
+      const connected = last && now - last.end <= maxGapMs &&
+        Math.hypot(last.x - pos.x, last.y - pos.y, last.z - pos.z) <= 1 + .04 * Math.min(maxGapMs, now - last.start);
+      // Keep a fresh endpoint every frame, but retain only one moving sample per interval.
+      const merge = connected && last.connected && last.start === last.end && now > last.end &&
+        this.count > 1 && now - this.at(this.count - 2).end < sampleIntervalMs;
+      let sample = last;
+      if (!merge) {
+        if (this.count === maxSamples) {
+          this.first = (this.first + 1) % maxSamples;
+          this.count--;
+        }
+        sample = this.at(this.count++);
+        sample.connected = Boolean(connected);
+      }
+      sample.x = pos.x; sample.y = pos.y; sample.z = pos.z;
+      sample.start = sample.end = now;
+    }
+
+    near(point, radius, halfHeight, now) {
+      let previous = null;
+      for (let i = 0; i < this.count; i++) {
+        const sample = this.at(i);
+        if (sample.end < now - rewindMs) continue;
+        const start = previous && sample.connected ? previous : sample;
+        if (contactTime(point, point, start, sample, radius, halfHeight) >= 0) return true;
+        previous = sample;
+      }
+      return false;
+    }
+  }
 
   class Round {
     constructor(ids = []) {
       this.times = new Map(ids.map(id => [id, 0]));
       this.itId = ids[Math.floor(Math.random() * ids.length)] ?? null;
+      this.turn = 0;
       this.graceUntil = grace;
       this.elapsed = 0;
       this.anchor = performance.now();
       this.done = false;
       this.previousPositions = new Map();
+      this.paths = new Map();
     }
 
     clock(now = performance.now()) {
@@ -25,7 +113,7 @@ window.IceTag = (() => {
     snapshot(now = performance.now()) {
       const elapsed = this.clock(now);
       return {
-        elapsed, remaining: duration - elapsed, itId: this.itId, graceUntil: this.graceUntil, done: this.done,
+        elapsed, remaining: duration - elapsed, itId: this.itId, turn:this.turn, graceUntil: this.graceUntil, done: this.done,
         times: Array.from(this.times.keys(), id => [id, this.timeIt(id, elapsed)]),
       };
     }
@@ -34,6 +122,7 @@ window.IceTag = (() => {
       this.elapsed = snapshot.elapsed;
       this.anchor = now;
       this.itId = snapshot.itId;
+      this.turn = Number.isSafeInteger(snapshot.turn) && snapshot.turn >= 0 ? snapshot.turn : null;
       this.graceUntil = snapshot.graceUntil;
       this.times = new Map(snapshot.times);
       this.done = snapshot.done;
@@ -51,13 +140,49 @@ window.IceTag = (() => {
       this.settle(now);
       this.times.delete(id);
       this.previousPositions.delete(id);
+      this.paths.delete(id);
       if (id === this.itId) {
         const remaining = Array.from(this.times.keys());
         this.itId = remaining[Math.floor(Math.random() * remaining.length)] ?? null;
+        this.turn++;
         this.graceUntil = this.elapsed + grace;
       }
       this.done = this.times.size < 2 || this.elapsed >= duration;
       return true;
+    }
+
+    recordPosition(id, pos, now = performance.now()) {
+      if (this.done || !this.times.has(id) || !pos ||
+          !Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) return;
+      let path = this.paths.get(id);
+      if (!path) this.paths.set(id, path = new RecentPath());
+      path.record(pos, now);
+    }
+
+    transfer(id, now) {
+      this.settle(now);
+      this.itId = id;
+      this.turn++;
+      this.graceUntil = this.elapsed + grace;
+      return true;
+    }
+
+    claimTouch(chaserId, targetId, turn, point, now = performance.now()) {
+      const elapsed = this.clock(now);
+      if (this.done || elapsed >= duration || elapsed < this.graceUntil || chaserId !== this.itId ||
+          chaserId === targetId || !this.times.has(chaserId) || !this.times.has(targetId) ||
+          !Number.isSafeInteger(turn) || turn !== this.turn ||
+          !point || !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) return false;
+      if (!this.paths.get(chaserId)?.near(point, 1, 1, now) ||
+          !this.paths.get(targetId)?.near(point, reach, height, now)) return false;
+      return this.transfer(targetId, now);
+    }
+
+    previousPosition(id, pos, now) {
+      const previous = this.previousPositions.get(id);
+      if (!previous || now - previous.at > maxGapMs ||
+          Math.hypot(previous.x - pos.x, previous.y - pos.y, previous.z - pos.z) > 1 + .04 * maxGapMs) return pos;
+      return previous;
     }
 
     tick(positions, now = performance.now()) {
@@ -69,19 +194,20 @@ window.IceTag = (() => {
         return true;
       }
       const it = positions.get(this.itId);
+      for (const [id, pos] of positions) this.recordPosition(id, pos, now);
       let next = null;
       if (it && elapsed >= this.graceUntil) {
-        const before = this.previousPositions.get(this.itId) || it;
+        const before = this.previousPosition(this.itId, it, now);
         let closest = Infinity;
         for (const [id, pos] of positions) {
           if (id === this.itId || !this.times.has(id)) continue;
-          const from = this.previousPositions.get(id) || pos;
-          const x = before.x - from.x, y = before.y - from.y, z = before.z - from.z;
-          const dx = it.x - pos.x - x, dy = it.y - pos.y - y, dz = it.z - pos.z - z;
-          const lengthSq = dx * dx + dy * dy + dz * dz;
-          const t = lengthSq ? Math.min(1, Math.max(0, -(x * dx + y * dy + z * dz) / lengthSq)) : 0;
-          const distance = (x + t * dx) ** 2 + (z + t * dz) ** 2;
-          if (distance <= 1.65 ** 2 && Math.abs(y + t * dy) < 1.75 && distance < closest) {
+          const from = this.previousPosition(id, pos, now);
+          const t = contactTime(before, it, from, pos);
+          if (t < 0) continue;
+          const dx = (before.x - from.x) * (1 - t) + (it.x - pos.x) * t;
+          const dz = (before.z - from.z) * (1 - t) + (it.z - pos.z) * t;
+          const distance = dx * dx + dz * dz;
+          if (distance < closest) {
             next = id;
             closest = distance;
           }
@@ -90,13 +216,10 @@ window.IceTag = (() => {
       for (const [id, pos] of positions) {
         let old = this.previousPositions.get(id);
         if (!old) this.previousPositions.set(id, old = {});
-        old.x = pos.x; old.y = pos.y; old.z = pos.z;
+        old.x = pos.x; old.y = pos.y; old.z = pos.z; old.at = now;
       }
       if (next === null) return false;
-      this.settle(now);
-      this.itId = next;
-      this.graceUntil = this.elapsed + grace;
-      return true;
+      return this.transfer(next, now);
     }
   }
 
@@ -149,5 +272,5 @@ window.IceTag = (() => {
     };
   }
 
-  return {Round, duration, makeTrail};
+  return {Round, duration, contactPoint, makeTrail};
 })();

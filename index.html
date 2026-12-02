@@ -493,7 +493,7 @@
     <script src="./race.js?v=race-obstacles"></script>
     <script src="./rock-contact.js"></script>
     <script src="./soccer.js?v=dribble"></script>
-    <script src="./tag.js"></script>
+    <script src="./tag.js?v=tag-contact-2"></script>
   </head>
   <body>
     <div id="game-container">
@@ -2165,6 +2165,8 @@
       let drawTagTrail = null;
       let lastTagBroadcast = -Infinity;
       const tagPositions = new Map();
+      const previousChaserPosition = new THREE.Vector3();
+      let lastTouchFrame = -Infinity, lastTouchSent = -Infinity, lastTouchTurn = null;
 
       function tagSnapshot() {
         return {type:"TAG_STATE", roundId, ...tagRound.snapshot()};
@@ -2182,6 +2184,36 @@
         if (tagRound.done) endGame();
       }
 
+      function checkVisibleTag(now) {
+        if (tagRound.done || tagRound.itId !== myId || !Number.isInteger(tagRound.turn) ||
+            tagRound.clock(now) < tagRound.graceUntil) return false;
+        const continuous = tagRound.turn === lastTouchTurn && now - lastTouchFrame < 250;
+        const before = continuous ? previousChaserPosition : skater.pos;
+        let touch = null;
+        let targetId;
+        for (const [id, remote] of remoteSkaters) {
+          if (!tagRound.times.has(id)) continue;
+          const previous = remote.previousTagPosition ??= remote.pos.clone();
+          if (!touch) {
+            touch = IceTag.contactPoint(before, skater.pos, continuous ? previous : remote.pos, remote.pos);
+            if (touch) targetId = id;
+          }
+          previous.copy(remote.pos);
+        }
+        previousChaserPosition.copy(skater.pos);
+        lastTouchFrame = now;
+        lastTouchTurn = tagRound.turn;
+        if (!touch) return false;
+        if (isHost) return tagRound.claimTouch(myId, targetId, tagRound.turn, touch, now);
+        if (hostConn?.open && now - lastTouchSent >= 180) {
+          lastTouchSent = now;
+          // Send the chaser's latest movement before the host checks this contact.
+          hostConn.send(localPlayerState());
+          hostConn.send({type:"TAG_TOUCH", roundId, targetId, turn:tagRound.turn, point:touch});
+        }
+        return false;
+      }
+
       function updateTagRound() {
         if (!tagRound) return;
         const now = performance.now();
@@ -2189,13 +2221,13 @@
           tagPositions.clear();
           tagPositions.set(myId, skater.pos);
           remoteSkaters.forEach((entry, id) => tagPositions.set(id, entry.targetPos));
-          const changed = tagRound.tick(tagPositions, now);
+          const changed = tagRound.tick(tagPositions, now) || checkVisibleTag(now);
           if (changed || now - lastTagBroadcast >= 250) {
             broadcastFromHost(tagSnapshot());
             lastTagBroadcast = now;
           }
           if (tagRound.done) { endGame(); return; }
-        }
+        } else checkVisibleTag(now);
         const id = tagRound.itId;
         const pos = id === myId ? skater.pos : remoteSkaters.get(id)?.pos;
         drawTagTrail(id, pos, now);
@@ -2221,8 +2253,8 @@
           </div>`).join("");
         const id = tagRound.itId;
         if (!id) { trickFeedEl.textContent = "Waiting for kickoff…"; return; }
-        const safe = tagRound.clock() < tagRound.graceUntil;
-        const hint = id === myId ? (safe ? "You’re It. Get ready to chase!" : "You’re It. Tag another skater!") :
+        const wait = Math.ceil(tagRound.graceUntil - tagRound.clock());
+        const hint = id === myId ? (wait > 0 ? `You’re It. Tag in ${wait}s.` : "You’re It. Tag another skater!") :
           `${roomPlayers.get(id)?.name || "A skater"} is It.`;
         if (trickFeedEl.textContent !== hint) trickFeedEl.textContent = hint;
       }
@@ -2639,10 +2671,16 @@
               roomPlayers.get(id).score = data.score;
             }
             applyRemotePlayerState(id, data);
+            if (gameMode === "tag") tagRound.recordPosition(id, data);
             broadcastFromHost({
               ...data, id,
               ...(gameMode === "soccer" ? {score:roomPlayers.get(id).score} : {}),
             }, id);
+          } else if (gameMode === "tag" && data.type === "TAG_TOUCH") {
+            if (tagRound.claimTouch(id, data.targetId, data.turn, data.point)) {
+              broadcastFromHost(tagSnapshot());
+              lastTagBroadcast = performance.now();
+            }
           } else if (gameMode === "race" || gameMode === "tag") {
             return;
           } else if (gameMode === "soccer" && data.type === "SOCCER_KICK") {
@@ -3587,6 +3625,8 @@
         tagRound = gameMode === "tag" ? new IceTag.Round(isHost ? Array.from(roomPlayers.keys()) : []) : null;
         if (tagRound && !drawTagTrail) drawTagTrail = IceTag.makeTrail(scene);
         lastTagBroadcast = -Infinity;
+        lastTouchFrame = lastTouchSent = -Infinity;
+        lastTouchTurn = null;
         const exitLabel = isHost ? "Close party" : "Leave party";
         const rinkExit = document.getElementById("crystal-leave");
         rinkExit.hidden = racing || (!isMultiplayer && gameMode !== "soccer");
