@@ -285,6 +285,7 @@ window.RinkRelay = (() => {
 
   return {
     url,
+    releaseHost: (code, token) => post("leave", JSON.stringify({code, id:hostId, token})),
     host: (code, callbacks = {}) => new Session(code, true, callbacks),
     join: (code, callbacks = {}) => new Session(code, false, callbacks),
   };

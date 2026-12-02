@@ -31,16 +31,23 @@ window.PartyPeer = (() => {
       else if (this.owner.directUnavailable) this.failDirect();
     }
     tryDirect() {
-      if (this.closed || this.open || this.direct || this.directFailed) return;
+      if (this.closed || this.acknowledged || this.direct || this.directFailed) return;
       try {
         const direct = this.owner.direct.connect(this.peer, this.options);
         if (!direct) { this.failDirect(); return; }
         this.direct = direct;
-        direct.on("data", data => { if (this.selected === direct) this.emit("data", data); });
+        const rtc = direct.peerConnection;
+        rtc?.addEventListener("signalingstatechange", () => {
+          if (rtc.remoteDescription?.type === "answer") this.hostAnswered = true;
+        });
+        direct.on("data", data => this.receive(direct, data));
         direct.on("open", () => this.select(direct));
         const lost = () => {
           if (this.closed) return;
-          if (this.selected === direct) this.close();
+          if (this.selected === direct && this.joinRequest && !this.acknowledged && this.canRelay && !this.relayFailed) {
+            this.directFailed = true;
+            this.tryRelay();
+          } else if (this.selected === direct) this.close();
           else this.failDirect();
         };
         direct.on("error", lost);
@@ -56,18 +63,23 @@ window.PartyPeer = (() => {
     }
     tryRelay() {
       clearTimeout(this.timer);
-      if (this.closed || this.open || this.relay || this.relayFailed) return;
+      if (this.closed || this.acknowledged || this.relay || this.relayFailed) return;
       this.owner.emit("route", "Trying the party relay…");
       const relay = RinkRelay.join(this.peer.slice(this.owner.prefix.length), {id:this.owner.id});
       this.relay = relay;
       relay.ready.then(() => {
-        if (this.closed || this.open) { relay.close(); return; }
+        if (this.closed || this.acknowledged) { relay.close(); return; }
         const connection = relay.connection;
-        connection.on("data", data => { if (this.selected === connection) this.emit("data", data); });
-        connection.on("close", () => { if (this.selected === connection) this.close(); });
+        connection.on("data", data => this.receive(connection, data));
+        connection.on("close", () => {
+          if (this.closed || this.selected !== connection) return;
+          this.relayFailed = true;
+          if (this.acknowledged || this.directFailed) this.close();
+          else if (this.direct?.open) this.select(this.direct, true);
+        });
         this.select(connection);
       }).catch(error => {
-        if (this.closed || this.open) return;
+        if (this.closed || this.acknowledged) return;
         this.relayMissing = error.status === 404 || error.status === 410;
         if (this.relayMissing && !this.directMissing && !this.retriedRegistration) {
           this.retriedRegistration = true;
@@ -76,30 +88,78 @@ window.PartyPeer = (() => {
           return;
         }
         this.relayFailed = true;
+        if (this.open && this.directFailed) { this.close(); return; }
         this.checkFailed();
       });
     }
     checkFailed() {
       if (this.closed || !this.directFailed || !this.relayFailed) return;
       const missing = this.directMissing || (this.relayMissing && this.owner.directUnavailable);
-      this.owner.emit("error", {type:missing || !this.canRelay ? "peer-unavailable" : "network",
+      const directOnly = this.hostAnswered && this.relayMissing;
+      this.owner.emit("error", {type:directOnly ? "direct-only-room" : missing || !this.canRelay ? "peer-unavailable" : "network",
         message:"Could not connect to peer " + this.peer});
     }
-    select(connection) {
-      if (this.closed || this.open) return;
-      clearTimeout(this.timer);
+    select(connection, retry = false) {
+      if (this.closed || this.acknowledged || this.selected === connection) return;
+      // A late RTC open must not undo an HTTPS join already in progress.
+      if (this.open && ((connection === this.direct && this.selected?.open && !retry) || !this.joinRequest)) return;
+      if (!this.relay) clearTimeout(this.timer);
+      const switching = this.open;
       this.selected = connection;
       this.open = true;
-      if (connection === this.direct) this.relay?.close();
-      else this.direct?.close();
-      this.emit("open");
+      if (switching) {
+        this.joinRequest.joinAttempt++;
+        connection.send(this.joinRequest);
+      } else this.emit("open");
     }
-    send(data) { if (this.open) this.selected.send(data); }
+    receive(connection, data) {
+      if (this.closed || this.selected !== connection || !data) return;
+      if (this.acknowledged && data.joinReplay) return;
+      if (this.joinRequest && !this.acknowledged) {
+        const rejected = ["KICKED","PARTY_CLOSED","ROUND_RUNNING","ROOM_FULL"].includes(data.type);
+        const roster = ["ROSTER_UPDATE","INIT_MATCH","WATCH_MATCH","RETURN_TO_LOBBY"].includes(data.type);
+        const present = roster && [data.players, data.spectators].some(list =>
+          Array.isArray(list) && list.some(member => member.id === this.owner.id));
+        if (!rejected && !present) return;
+        this.acknowledged = true;
+        clearTimeout(this.retryTimer);
+        clearTimeout(this.timer);
+        if (connection === this.direct) this.relay?.close();
+        else this.direct?.close();
+      }
+      this.emit("data", data);
+    }
+    waitForRoster() {
+      this.retryTimer = setTimeout(() => {
+        if (this.closed || this.acknowledged) return;
+        const previous = this.selected;
+        if (previous === this.direct && this.canRelay && !this.relayFailed) {
+          if (this.relay?.connection?.open) this.select(this.relay.connection, true);
+          else this.tryRelay();
+        } else if (this.joinRequest.joinAttempt < 2 && this.direct?.open) {
+          this.select(this.direct, true);
+        }
+        if (this.selected === previous && previous?.open) previous.send(this.joinRequest);
+        this.owner.emit("route", "Waiting for the host to answer. You can cancel and try again.");
+        this.waitForRoster();
+      }, this.retryTimer ? 10000 : 3500);
+    }
+    send(data) {
+      if (!this.open) return;
+      if (data.type === "JOIN_REQUEST" && !this.joinRequest) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        const joinNonce = Array.from(bytes, byte => byte.toString(16).padStart(2,"0")).join("");
+        this.joinRequest = {...data, joinNonce, joinAttempt:0};
+        this.waitForRoster();
+        this.selected.send(this.joinRequest);
+      } else this.selected.send(data);
+    }
     close() {
       if (this.closed) return;
       this.closed = true;
       this.open = false;
       clearTimeout(this.timer);
+      clearTimeout(this.retryTimer);
       this.relay?.close();
       this.direct?.close();
       this.owner.links.delete(this);
@@ -135,7 +195,6 @@ window.PartyPeer = (() => {
           if (this.destroyed) return;
           this.directUnavailable = false;
           if (this.hosting) {
-            this.announce();
             this.reportHostRoutes();
           } else for (const link of this.links) link.tryDirect();
         });
@@ -176,9 +235,9 @@ window.PartyPeer = (() => {
       }, 2500);
     }
     reportHostRoutes() {
-      if (this.destroyed || !this.open) return;
-      this.emit("route", this.relayReady ? "" : this.relayFailed
-        ? "Direct connections are open. Reconnecting the party relay…" : "");
+      if (this.destroyed) return;
+      this.emit("route", this.relayReady ? "" : this.open
+        ? "Reconnecting your room code…" : "Registering your room code for online play…");
     }
     listenOnRelay() {
       if (this.destroyed) return;
@@ -186,7 +245,6 @@ window.PartyPeer = (() => {
       const retry = () => {
         if (this.destroyed) return;
         this.relayReady = false;
-        this.relayFailed = true;
         this.reportHostRoutes();
         clearTimeout(this.relayRetry);
         this.relayRetry = setTimeout(() => this.listenOnRelay(), 4500);
@@ -199,7 +257,6 @@ window.PartyPeer = (() => {
       relay.ready.then(() => {
         if (this.destroyed) return;
         this.relayReady = true;
-        this.relayFailed = false;
         this.announce();
         this.reportHostRoutes();
       }).catch(error => {

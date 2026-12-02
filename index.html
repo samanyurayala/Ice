@@ -481,8 +481,8 @@
     <!-- Three.js & PeerJS (WebRTC Multiplayer) -->
     <script src="./vendor/three-0.128.0/three.min.js"></script>
     <script src="./vendor/peerjs-1.5.2/peerjs.min.js"></script>
-    <script src="./room-relay.js?v=1"></script>
-    <script src="./party-peer.js?v=1"></script>
+    <script src="./room-relay.js?v=party-2"></script>
+    <script src="./party-peer.js?v=party-2"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
     <link rel="stylesheet" href="./aurora.css?v=ice-tag" />
     <link rel="stylesheet" href="./race.css?v=ice-tag" />
@@ -1906,18 +1906,69 @@
         { prefix: "frost-glide-3d-v2-", revision: "16483b0aad809ebe96673247b8cce9ede0b92e7a" },
       ];
 
-      const inviteCode = new URLSearchParams(location.hash.slice(1)).get("rink")?.toUpperCase();
-      if (/^[A-Z2-9]{4}$/.test(inviteCode || "")) {
-        document.getElementById("room-input").value = inviteCode;
-        lobbyStatus.textContent = `Invited to party ${inviteCode}. Choose Join party to enter.`;
+      const inviteBuild = "party-2";
+      const hostLeaseKey = "frostGlideHostLease";
+      const roomInput = document.getElementById("room-input");
+      const joinButton = document.getElementById("join-btn");
+
+      function roomCodeFrom(url) {
+        const code = new URLSearchParams(url.hash.slice(1)).get("rink")?.toUpperCase();
+        return /^[A-Z2-9]{4}$/.test(code || "") ? code : "";
       }
-      document.getElementById("room-input").addEventListener("keydown", event => {
-        if (event.key === "Enter") document.getElementById("join-btn").click();
+
+      function setRoomAddress(code) {
+        const url = new URL(location.href);
+        const fragment = new URLSearchParams(url.hash.slice(1));
+        if (code) {
+          fragment.set("rink", code);
+          url.searchParams.set("invite", inviteBuild);
+        } else {
+          if (!fragment.has("rink")) return;
+          fragment.delete("rink");
+        }
+        url.hash = fragment.toString();
+        if (url.href !== location.href) history.replaceState(history.state, "", url);
+      }
+
+      function forgetHosting() {
+        try { sessionStorage.removeItem(hostLeaseKey); } catch {}
+        if (history.state?.hostedRink) {
+          const state = {...history.state};
+          delete state.hostedRink;
+          delete state.hostedMode;
+          history.replaceState(state, "", location.href);
+        }
+      }
+
+      function forgetRoom() {
+        forgetHosting();
+        setRoomAddress("");
+        roomInput.value = "";
+      }
+
+      function followRoomAddress() {
+        if (gameState !== "MENU") {
+          if (partyCode) setRoomAddress(partyCode);
+          return;
+        }
+        if (peer?.hosting) return;
+        const code = roomCodeFrom(location);
+        if (peer) returnToMenu("Join cancelled.");
+        roomInput.value = code;
+        if (code) joinButton.click();
+      }
+
+      window.addEventListener("hashchange", event => {
+        if (roomCodeFrom(new URL(event.oldURL)) !== roomCodeFrom(location)) followRoomAddress();
+      });
+      roomInput.addEventListener("keydown", event => {
+        if (event.key === "Enter") joinButton.click();
       });
 
       document.getElementById("copy-invite").addEventListener("click", async () => {
         const url = new URL("https://samanyurayala.github.io/Ice/");
-        url.hash = new URLSearchParams({ rink: document.getElementById("room-code-display").textContent });
+        url.searchParams.set("invite", inviteBuild);
+        url.hash = new URLSearchParams({rink:partyCode});
         const feedback = document.getElementById("invite-feedback");
         const fallback = document.getElementById("manual-invite");
         const copyButton = document.getElementById("copy-invite");
@@ -1962,6 +2013,7 @@
       }
 
       const CONNECTION_TIMEOUT = 18000;
+      const LOBBY_REPLY_TIMEOUT = 90000;
       let connectionTimer = 0;
 
       function signalingError(type) {
@@ -2060,6 +2112,8 @@
       function showWaitingRoom(code) {
         gameState = "LOBBY";
         partyCode = code;
+        roomInput.value = code;
+        setRoomAddress(code);
         if (isHost) fillOpenSkaterSpots();
         clearRoundView();
         previewArena(gameMode);
@@ -2404,6 +2458,7 @@
         if (mode === "soccer" && !partySupportsSoccer()) return;
         if (mode === "tag" && !partySupportsTag()) return;
         gameMode = mode;
+        history.replaceState({...history.state, hostedMode:mode}, "", location.href);
         resetPartyReadiness();
         previewArena(mode);
         syncRosterToAll(`${RaceUI.modeName(mode)} selected. Ready up again.`);
@@ -2468,7 +2523,14 @@
         let admitted = false;
         const handshakeTimer = setTimeout(() => {
           if (guestConns.get(id) !== connection) connection.close();
-        }, CONNECTION_TIMEOUT);
+        }, LOBBY_REPLY_TIMEOUT);
+        function replayJoin() {
+          const snapshot = gameState === "LOBBY"
+            ? {...partySnapshot("ROSTER_UPDATE"), chatHistory:partyChatHistory.slice()}
+            : spectatorJoinSnapshot();
+          if (snapshot.states) snapshot.states = snapshot.states.filter(state => state.id !== id);
+          connection.send({...snapshot, joinReplay:true});
+        }
         function release() {
           clearTimeout(handshakeTimer);
           finished = true;
@@ -2481,8 +2543,30 @@
         connection.on("data", data => {
           if (finished || peer !== attempt || !data) return;
           if (data.type === "JOIN_REQUEST") {
-            if (admitted) return;
+            const nonce = typeof data.joinNonce === "string" && /^[a-f0-9]{32}$/.test(data.joinNonce)
+              ? data.joinNonce : null;
+            const generation = Number.isSafeInteger(data.joinAttempt) ? data.joinAttempt : 0;
+            const previous = guestConns.get(id);
+            if (admitted) {
+              if (previous === connection && nonce && nonce === connection.partyJoinNonce &&
+                  generation >= connection.partyJoinGeneration) {
+                connection.partyJoinGeneration = generation;
+                replayJoin();
+              }
+              return;
+            }
             clearTimeout(handshakeTimer);
+            // A delayed reply may reach a guest after it has retried on the other route.
+            if (previous && nonce && nonce === previous.partyJoinNonce) {
+              if (generation <= previous.partyJoinGeneration) { connection.close(); return; }
+              admitted = true;
+              connection.partyJoinNonce = nonce;
+              connection.partyJoinGeneration = generation;
+              guestConns.set(id, connection);
+              replayJoin();
+              previous.close();
+              return;
+            }
             const watching = gameState !== "LOBBY" || roomPlayers.size >= MAX_PLAYERS;
             const accepting = ["LOBBY", "PLAYING", "GAMEOVER"].includes(gameState);
             if (!accepting || (watching && data.supportsSpectating !== true) || guestConns.has(id)) {
@@ -2494,6 +2578,8 @@
             const name = String(data.name || "Skater").trim().slice(0,14) || "Skater";
             const colorIndex = getNextAvailableColorIndex();
             admitted = true;
+            connection.partyJoinNonce = nonce;
+            connection.partyJoinGeneration = generation;
             guestConns.set(id, connection);
             const supportsFreestyle = data.supportsFreestyle === true;
             const members = watching ? roomSpectators : roomPlayers;
@@ -2564,19 +2650,20 @@
         });
       }
 
-      document.getElementById("host-btn").addEventListener("click", () => {
-        const code = generateRoomCode();
+      function hostParty(code, mode, retries = 0) {
         const attempt = openPeer(ROOM_PREFIX + code, "Opening your rink…",
-          "The room service did not answer. Check your connection and try hosting again.");
+          "Your room code couldn’t be registered. Choose Create party to try again.");
         if (!attempt) return;
         attempt.on("open", id => {
           if (peer !== attempt || isHost) return;
           isHost = true;
           isMultiplayer = true;
-          gameMode = RaceUI.selectedMode();
+          gameMode = mode;
           myId = id;
           roomPlayers.set(id, {id, name:myName, colorIndex:0, isHost:true, score:0, ready:false});
           showWaitingRoom(code);
+          history.replaceState({...history.state, hostedRink:code, hostedMode:mode}, "", location.href);
+          try { sessionStorage.setItem(hostLeaseKey, JSON.stringify({code, token:attempt.relay.token})); } catch {}
         });
         attempt.on("connection", connection => {
           if (peer === attempt) receiveGuest(attempt, connection);
@@ -2585,22 +2672,39 @@
         attempt.on("error", error => {
           if (peer !== attempt) return;
           if (isHost && (signalingError(error.type) || ["webrtc", "peer-unavailable"].includes(error.type))) return;
+          if (!isHost && error.type === "unavailable-id" && retries > 0) {
+            clearTimeout(connectionTimer);
+            attempt.destroy();
+            connectionTimer = setTimeout(() => {
+              if (peer === attempt) hostParty(code, mode, retries - 1);
+            }, 800);
+            return;
+          }
           returnToMenu(error.type === "unavailable-id"
             ? "That room code was already in use. Host again for a new code."
             : "The room service is unavailable. Check your connection and try hosting again.");
         });
+      }
+      document.getElementById("host-btn").addEventListener("click", () => {
+        forgetRoom();
+        hostParty(generateRoomCode(), RaceUI.selectedMode());
       });
 
-      document.getElementById("join-btn").addEventListener("click", event => {
+      joinButton.addEventListener("click", event => {
         if (peer && !isMultiplayer) {
+          setRoomAddress("");
           returnToMenu("Join cancelled.");
           return;
         }
-        const code = document.getElementById("room-input").value.trim().toUpperCase();
+        const code = roomInput.value.trim().toUpperCase();
         if (!/^[A-Z2-9]{4}$/.test(code)) {
           lobbyStatus.textContent = "Enter the four-character code from your host.";
           return;
         }
+        // A guest tab can inherit the host's history and storage when duplicated.
+        forgetHosting();
+        roomInput.value = code;
+        setRoomAddress(code);
         const attempt = openPeer(undefined, "Contacting the room service…",
           "The room service did not answer. Check your connection and try joining again.");
         if (!attempt) return;
@@ -2608,8 +2712,13 @@
         event.currentTarget.textContent = "Cancel";
         let admitted = false;
         let buildIndex = 0;
+        const directOnlyMessage = `The host for ${code} is online, but its room has no relay. Ask the host to create a party in the current game and share its invite.`;
         attempt.on("error", error => {
           if (peer !== attempt) return;
+          if (error.type === "direct-only-room" && !admitted) {
+            returnToMenu(directOnlyMessage);
+            return;
+          }
           if (admitted && (signalingError(error.type) || error.type === "unavailable-id")) return;
           if (error.type === "peer-unavailable" && hostConn && !admitted) {
             if (error.message !== `Could not connect to peer ${hostConn.peer}`) return;
@@ -2642,7 +2751,8 @@
             if (peer === attempt && hostConn === connection) {
               returnToMenu(connection.open
                 ? "Connected, but the host did not send the lobby. Ask the host to reopen the party."
-                : `No connection to ${code}. If the party was open before the update, ask the host to refresh and create a new one.`);
+                : connection.hostAnswered && connection.relayMissing ? directOnlyMessage
+                : `Couldn’t reach ${code}. Open the invite copied from the host’s lobby to try again.`);
             }
           }, CONNECTION_TIMEOUT);
           connection.on("open", () => {
@@ -2659,9 +2769,9 @@
             clearTimeout(connectionTimer);
             connectionTimer = setTimeout(() => {
               if (peer === attempt && hostConn === connection && !admitted) {
-                returnToMenu("Connected, but the host did not send the lobby. Ask the host to reopen the party.");
+                returnToMenu("The host hasn’t answered. Ask them to bring the game tab to the front, then join again.");
               }
-            }, CONNECTION_TIMEOUT);
+            }, LOBBY_REPLY_TIMEOUT);
             connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true,
               supportsSoccer:true, supportsTag:true, supportsSpectating:true });
           });
@@ -2676,6 +2786,7 @@
           connection.on("data", data => {
             if (peer !== attempt || hostConn !== connection || !data) return;
             if (data.type === "KICKED" || data.type === "PARTY_CLOSED") {
+              forgetRoom();
               returnToMenu(data.type === "KICKED"
                 ? "The host removed you from the party."
                 : "The host closed the party.");
@@ -2709,6 +2820,7 @@
                 if (data.type === "WATCH_MATCH") {
                   clearTimeout(connectionTimer);
                   partyCode = code;
+                  setRoomAddress(code);
                 } else showWaitingRoom(code);
               } else if (data.type === "ROSTER_UPDATE") {
                 if (gameMode !== oldMode) previewArena(gameMode);
@@ -3531,6 +3643,7 @@
 
       function startSoloGame() {
         if (RaceUI.selectedMode() === "tag") return;
+        forgetRoom();
         sanitizeName();
         gameMode = RaceUI.selectedMode();
         isMultiplayer = false;
@@ -3744,9 +3857,11 @@
         if (!isMultiplayer) { returnToMenu(""); return; }
         if (isHost) {
           if (guestConns.size && !confirm("Close the party for everyone?")) return;
+          forgetRoom();
           broadcastFromHost({ type: "PARTY_CLOSED" });
           returnToMenu("Party closed.", guestConns.size > 0);
         } else {
+          forgetRoom();
           if (hostConn?.open) hostConn.send({ type: "LEAVE_PARTY" });
           returnToMenu("You left the party.", true);
         }
@@ -4355,6 +4470,24 @@
       camera.position.set(17, 8.5, 21);
       camera.lookAt(-3, 8, -75);
       renderer.render(scene, camera);
+      async function reopenHostTab(code) {
+        lobbyStatus.textContent = "Reopening your party…";
+        let lease;
+        try { lease = JSON.parse(sessionStorage.getItem(hostLeaseKey)); } catch {}
+        if (lease?.code === code && /^[a-f0-9]{64}$/.test(lease.token)) {
+          // Release the old page's lease before taking a fresh one. A delayed leave
+          // from that page can then never unregister the new host.
+          try { await RinkRelay.releaseHost(code, lease.token); } catch {}
+        }
+        if (peer || gameState !== "MENU" || roomCodeFrom(location) !== code) return;
+        const mode = history.state?.hostedMode;
+        hostParty(code, RaceUI.isGameMode(mode) ? mode : RaceUI.selectedMode(), 3);
+      }
+      const startupCode = roomCodeFrom(location);
+      if (startupCode && history.state?.hostedRink === startupCode &&
+          performance.getEntriesByType("navigation")[0]?.type === "reload") {
+        reopenHostTab(startupCode);
+      } else if (startupCode) followRoomAddress();
     </script>
   </body>
 </html>
