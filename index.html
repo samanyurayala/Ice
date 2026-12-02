@@ -481,6 +481,8 @@
     <!-- Three.js & PeerJS (WebRTC Multiplayer) -->
     <script src="./vendor/three-0.128.0/three.min.js"></script>
     <script src="./vendor/peerjs-1.5.2/peerjs.min.js"></script>
+    <script src="./room-relay.js?v=1"></script>
+    <script src="./party-peer.js?v=1"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
     <link rel="stylesheet" href="./aurora.css?v=ice-tag" />
     <link rel="stylesheet" href="./race.css?v=ice-tag" />
@@ -1961,7 +1963,6 @@
 
       const CONNECTION_TIMEOUT = 18000;
       let connectionTimer = 0;
-      let reconnectTimer = 0;
 
       function signalingError(type) {
         return ["network", "socket-closed", "socket-error", "server-error"].includes(type);
@@ -1998,7 +1999,6 @@
         hidePauseMenu();
         interruptGroundTricks();
         clearTimeout(connectionTimer);
-        clearTimeout(reconnectTimer);
         document.getElementById("room-service-status").textContent = "";
         const oldPeer = peer;
         peer = null;
@@ -2034,35 +2034,21 @@
       function openPeer(id, status, timeoutMessage) {
         returnToMenu(status);
         sanitizeName();
-        if (typeof Peer !== "function") {
+        if (typeof PartyPeer !== "function" || typeof RinkRelay === "undefined") {
           lobbyStatus.textContent = "Multiplayer could not load. Reload the page and check your connection.";
           return null;
         }
         try {
-          const attempt = new Peer(id);
+          const attempt = new PartyPeer(id, ROOM_PREFIX);
           peer = attempt;
           lockMenu(true);
           connectionTimer = setTimeout(() => {
             if (peer === attempt) returnToMenu(timeoutMessage);
           }, CONNECTION_TIMEOUT);
-          let reconnectDelay = 1000;
-          attempt.on("disconnected", () => {
-            if (peer !== attempt || !isMultiplayer || attempt.destroyed) return;
-            if (isHost) document.getElementById("room-service-status").textContent = "Reconnecting room code…";
-            clearTimeout(reconnectTimer);
-            reconnectTimer = setTimeout(() => {
-              if (peer === attempt && attempt.disconnected && !attempt.destroyed) attempt.reconnect();
-            }, reconnectDelay);
-            reconnectDelay = Math.min(15000, reconnectDelay * 2);
-          });
-          attempt.on("open", () => {
+          attempt.on("route", message => {
             if (peer !== attempt) return;
-            clearTimeout(reconnectTimer);
-            reconnectDelay = 1000;
-            if (isHost) document.getElementById("room-service-status").textContent = "";
-          });
-          attempt.on("close", () => {
-            if (peer === attempt) returnToMenu("The rink connection closed. Host again or reconnect with the room code.");
+            if (isHost) document.getElementById("room-service-status").textContent = message;
+            else if (!isMultiplayer) lobbyStatus.textContent = message;
           });
           return attempt;
         } catch {
@@ -2598,7 +2584,7 @@
         });
         attempt.on("error", error => {
           if (peer !== attempt) return;
-          if (isHost && (signalingError(error.type) || ["webrtc", "peer-unavailable", "unavailable-id"].includes(error.type))) return;
+          if (isHost && (signalingError(error.type) || ["webrtc", "peer-unavailable"].includes(error.type))) return;
           returnToMenu(error.type === "unavailable-id"
             ? "That room code was already in use. Host again for a new code."
             : "The room service is unavailable. Check your connection and try hosting again.");
@@ -2656,7 +2642,7 @@
             if (peer === attempt && hostConn === connection) {
               returnToMenu(connection.open
                 ? "Connected, but the host did not send the lobby. Ask the host to reopen the party."
-                : `Couldn’t connect to ${code}. Keep the host’s tab open and try a different network or hotspot.`);
+                : `No connection to ${code}. If the party was open before the update, ask the host to refresh and create a new one.`);
             }
           }, CONNECTION_TIMEOUT);
           connection.on("open", () => {
