@@ -15,7 +15,9 @@ window.IceTag = (() => {
     if (dy === 0) {
       if (Math.abs(y) >= halfHeight) return -1;
     } else {
-      const enter = (-halfHeight - y) / dy, exit = (halfHeight - y) / dy;
+      // Return a point inside the vertical bounds so a stationary contact check accepts it too.
+      const inside = halfHeight - 1e-6;
+      const enter = (-inside - y) / dy, exit = (inside - y) / dy;
       start = Math.max(0, Math.min(enter, exit));
       end = Math.min(1, Math.max(enter, exit));
       if (start >= end) return -1;
