@@ -479,17 +479,19 @@
       }
     </style>
     <!-- Three.js & PeerJS (WebRTC Multiplayer) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <script src="./vendor/three-0.128.0/three.min.js"></script>
+    <script src="./vendor/peerjs-1.5.2/peerjs.min.js"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=soccer-layout" />
-    <link rel="stylesheet" href="./race.css?v=soccer-layout" />
-    <script src="./race-ui.js?v=soccer-layout"></script>
+    <link rel="stylesheet" href="./aurora.css?v=ice-tag" />
+    <link rel="stylesheet" href="./race.css?v=ice-tag" />
+    <script src="./race-ui.js?v=ice-tag"></script>
     <script src="./arena.js"></script>
+    <script src="./tag-arena.js"></script>
     <script src="./race-art.js"></script>
     <script src="./race.js?v=race-obstacles"></script>
     <script src="./rock-contact.js"></script>
     <script src="./soccer.js?v=dribble"></script>
+    <script src="./tag.js"></script>
   </head>
   <body>
     <div id="game-container">
@@ -545,7 +547,17 @@
         <div id="race-cue" role="status" hidden></div>
       </div>
 
+      <section id="spectator-bar" class="hud-box" aria-label="Spectator camera" hidden>
+        <button type="button" class="btn btn-secondary" id="watch-prev" aria-label="Watch previous skater">‹</button>
+        <div><span class="hud-label">Spectating</span><strong id="watch-name" aria-live="polite"></strong></div>
+        <button type="button" class="btn btn-secondary" id="watch-next" aria-label="Watch next skater">›</button>
+      </section>
       <div id="controls-hint">
+        <span class="tag-controls">
+          <span class="key">W</span> Push off &nbsp;|&nbsp;
+          <span class="key">A</span><span class="key">D</span> Steer &nbsp;|&nbsp;
+          Hit a snowbank at speed to reach the upper rink
+        </span>
         <span class="crystal-controls">
         <span class="key">W</span>/<span class="key">↑</span> Push off
         &nbsp;|&nbsp; <span class="key">A</span><span class="key">D</span> /
@@ -613,6 +625,10 @@
               <label>
                 <input type="radio" name="game-mode" value="soccer" />
                 <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 3 2v4l-3 2-3-2V9zm0-2v2m8 5-5-1m-6 0-5 1m10 2 2 4m-8-4-2 4"/></svg>Ice soccer</span>
+              </label>
+              <label>
+                <input type="radio" name="game-mode" value="tag" />
+                <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="5" r="2"/><path d="m5 11 5-1 3-3 3 4 5-1M13 9l-3 5 5 2-2 5m-3-7-4 5H2"/></svg>Ice tag</span>
               </label>
             </div>
           </fieldset>
@@ -682,6 +698,13 @@
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 3 2v4l-3 2-3-2V9zm0-2v2m8 5-5-1m-6 0-5 1m10 2 2 4m-8-4-2 4"/></svg>
                       <span><strong id="party-soccer-name">Ice soccer</strong><small id="party-soccer-format">90 seconds</small></span>
+                    </span>
+                  </label>
+                  <label>
+                    <input type="radio" name="party-mode" value="tag" aria-labelledby="party-tag-name" aria-describedby="party-tag-format" />
+                    <span class="party-mode-choice">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="5" r="2"/><path d="m5 11 5-1 3-3 3 4 5-1M13 9l-3 5 5 2-2 5m-3-7-4 5H2"/></svg>
+                      <span><strong id="party-tag-name">Ice tag</strong><small id="party-tag-format">90 seconds</small></span>
                     </span>
                   </label>
                 </div>
@@ -1008,6 +1031,17 @@
       const skyDome = AuroraBasin.build(scene, RINK_RADIUS);
       let raceCourse;
       let soccerGame;
+      let tagArena;
+      function showTagArena(active) {
+        if (active && !tagArena) tagArena = TagArena.build(scene);
+        if (tagArena) {
+          tagArena.group.visible = active;
+          if (active) tagArena.setView(null, camera.position, 0);
+        }
+      }
+      function setTagArenaView(position, dt) {
+        if (tagArena?.group.visible) tagArena.setView(position, camera.position, dt);
+      }
       function showCourse(racing) {
         if (racing && !raceCourse) raceCourse = createRaceCourse(scene);
         raceCourse?.show(racing);
@@ -1021,10 +1055,14 @@
         const racing = mode === "race";
         showCourse(racing);
         showSoccer(mode === "soccer");
+        showTagArena(mode === "tag");
         if (racing) {
           const focusX = window.innerWidth > 600 ? -Math.min(36, 22 * camera.aspect) : 0;
           camera.position.set(focusX + 18, 100, 89);
           camera.lookAt(focusX, 0, 0);
+        } else if (mode === "tag") {
+          camera.position.set(48, 40, 64);
+          camera.lookAt(0, 2, 0);
         } else if (mode === "soccer") {
           camera.position.set(0, 72, 112);
           camera.lookAt(0, 0, 0);
@@ -1282,7 +1320,13 @@
       let hostConn = null;
       const guestConns = new Map();
       const roomPlayers = new Map();
+      const roomSpectators = new Map();
       const remoteSkaters = new Map();
+
+      function isSpectatingRound() {
+        return isMultiplayer && (roomSpectators.has(myId) ||
+          (gameMode === "race" && raceRunners.get(myId)?.finishMs != null));
+      }
 
       let netSendTimer = 0;
       let soccerSendTimer = 0;
@@ -1290,6 +1334,7 @@
       let soccerTeamScores = {1:0, 2:0};
       let timeLeft = 60;
       let roundDeadline = 0;
+      let roundObstacleData = [];
       let finaleStarted = false;
       let finaleCrystals = [];
       const pendingRedClaims = new Set();
@@ -1567,9 +1612,14 @@
       }
 
       function updateLiveLeaderboard() {
+        if (gameMode === "tag" && tagRound) {
+          renderTagStandings();
+          return;
+        }
         if (gameMode === "race") {
           const elapsedMs = raceClockMs();
-          RaceUI.update({entries:raceStandings(), myId, route:raceCourse.route, localSkater:skater, remotes:remoteSkaters, elapsedMs:Math.max(0,elapsedMs),
+          const following = isSpectatingRound() ? remoteSkaters.get(watchedId) : null;
+          RaceUI.update({entries:raceStandings(), myId:following ? watchedId : myId, route:raceCourse.route, localSkater:following || skater, remotes:remoteSkaters, elapsedMs:Math.max(0,elapsedMs),
             countdown:Math.max(0,Math.ceil(-elapsedMs/1000))});
           return;
         }
@@ -1699,13 +1749,16 @@
         document.getElementById("player-count-label").textContent = `Skaters · ${roomPlayers.size} of ${MAX_PLAYERS}`;
         const start = document.getElementById("host-start-match-btn");
         start.classList.toggle("hidden", !hostControls);
+        start.disabled = gameMode === "tag" && roomPlayers.size < 2;
+        if (start.disabled) start.textContent = "Need 2 skaters";
         document.getElementById("guest-wait-msg").classList.toggle("hidden", isHost);
         document.getElementById("party-leave").textContent = isHost ? "Close party" : "Leave party";
 
         let restoreFocus = start;
         const rows = [];
         let readyCount = 0;
-        for (const [id, player] of roomPlayers) {
+        for (const [id, player] of [...roomPlayers, ...roomSpectators]) {
+          const watching = roomSpectators.has(id);
           const row = document.createElement("li");
           row.className = "roster-item";
           const identity = document.createElement("span");
@@ -1718,7 +1771,7 @@
           name.textContent = player.name;
           identity.append(dot, name);
           row.append(identity);
-          if (gameMode === "soccer") {
+          if (gameMode === "soccer" && !watching) {
             const team = document.createElement("span");
             team.className = `team-badge team-${player.team}`;
             team.textContent = `Team ${player.team}`;
@@ -1727,7 +1780,7 @@
           const readyState = document.createElement("span");
           readyState.className = "ready-state";
           readyState.classList.toggle("is-ready", player.ready === true);
-          readyState.textContent = player.ready ? "Ready" : "Not ready";
+          readyState.textContent = watching ? "Spectator" : player.ready ? "Ready" : "Not ready";
           if (player.ready) readyCount++;
           row.append(readyState);
           if (player.isHost || id === myId) {
@@ -1753,8 +1806,9 @@
         document.getElementById("party-ready-count").textContent = `${readyCount}/${roomPlayers.size} ready`;
         const readyButton = document.getElementById("party-ready");
         const ready = roomPlayers.get(myId)?.ready === true;
+        readyButton.disabled = roomSpectators.has(myId);
         readyButton.setAttribute("aria-pressed", String(ready));
-        readyButton.textContent = ready ? "Mark not ready" : "Ready up";
+        readyButton.textContent = roomSpectators.has(myId) ? "Waiting for a spot" : ready ? "Mark not ready" : "Ready up";
         if (activeKickId) restoreFocus.focus();
       }
 
@@ -1860,7 +1914,7 @@
       });
 
       document.getElementById("copy-invite").addEventListener("click", async () => {
-        const url = new URL(location.href);
+        const url = new URL("https://samanyurayala.github.io/Ice/");
         url.hash = new URLSearchParams({ rink: document.getElementById("room-code-display").textContent });
         const feedback = document.getElementById("invite-feedback");
         const fallback = document.getElementById("manual-invite");
@@ -1917,6 +1971,7 @@
         for (const id of ["solo-btn", "host-btn", "join-btn"]) {
           document.getElementById(id).disabled = locked;
         }
+        if (!locked) document.getElementById("join-btn").textContent = "Join party";
       }
 
       let partyCode = "";
@@ -1926,6 +1981,9 @@
       const PARTY_MESSAGE_LENGTH = 200;
 
       function clearRoundView() {
+        resetSpectatorView();
+        if (drawTagTrail) drawTagTrail(null, null, 0);
+        tagRound = null;
         cancelAnimationFrame(frameRequest);
         sound.updateScrape(0, false, false);
         clearAllRemoteSkaters();
@@ -1952,6 +2010,7 @@
         renderPartyChat();
         guestConns.clear();
         roomPlayers.clear();
+        roomSpectators.clear();
         isMultiplayer = false;
         isHost = false;
         gameState = "MENU";
@@ -2015,6 +2074,7 @@
       function showWaitingRoom(code) {
         gameState = "LOBBY";
         partyCode = code;
+        if (isHost) fillOpenSkaterSpots();
         clearRoundView();
         previewArena(gameMode);
         clearTimeout(connectionTimer);
@@ -2037,12 +2097,94 @@
 
       function broadcastFromHost(msg, excludePeerId = null) {
         guestConns.forEach((connection, id) => {
-          if (id !== excludePeerId && connection.open && roomPlayers.has(id)) connection.send(msg);
+          if (id !== excludePeerId && connection.open) connection.send(msg);
         });
       }
 
       const raceRunners = new Map();
       let roundId = 0;
+      let tagRound = null;
+      let drawTagTrail = null;
+      let lastTagBroadcast = -Infinity;
+      const tagPositions = new Map();
+
+      function tagSnapshot() {
+        return {type:"TAG_STATE", roundId, ...tagRound.snapshot()};
+      }
+
+      function receiveTagSnapshot(data) {
+        if (!tagRound || !data || data.roundId !== roundId || !Array.isArray(data.times)) return;
+        tagRound.apply(data);
+        if (tagRound.done && gameState === "PLAYING") endGame();
+      }
+
+      function leaveTagRound(id) {
+        if (!isHost || !tagRound || !tagRound.leave(id)) return;
+        broadcastFromHost(tagSnapshot());
+        if (tagRound.done) endGame();
+      }
+
+      function updateTagRound() {
+        if (!tagRound) return;
+        const now = performance.now();
+        if (isHost) {
+          tagPositions.clear();
+          tagPositions.set(myId, skater.pos);
+          remoteSkaters.forEach((entry, id) => tagPositions.set(id, entry.targetPos));
+          const changed = tagRound.tick(tagPositions, now);
+          if (changed || now - lastTagBroadcast >= 250) {
+            broadcastFromHost(tagSnapshot());
+            lastTagBroadcast = now;
+          }
+          if (tagRound.done) { endGame(); return; }
+        }
+        const id = tagRound.itId;
+        const pos = id === myId ? skater.pos : remoteSkaters.get(id)?.pos;
+        drawTagTrail(id, pos, now);
+        timeLeft = Math.max(0, IceTag.duration - tagRound.clock(now));
+        const seconds = String(Math.ceil(timeLeft));
+        if (timeEl.textContent !== seconds) timeEl.textContent = seconds;
+      }
+
+      function tagStandings() {
+        const elapsed = tagRound.clock();
+        return Array.from(tagRound.times.keys(), id => ({
+          id, name: roomPlayers.get(id)?.name || "Skater",
+          tenths: Math.round(tagRound.timeIt(id, elapsed) * 10),
+        })).sort((a, b) => a.tenths - b.tenths);
+      }
+
+      function renderTagStandings() {
+        lbHeaderEl.textContent = "Time as It";
+        leaderboardListEl.innerHTML = tagStandings().map(row => `
+          <div class="lb-row ${row.id === myId ? "me" : ""}">
+            <span class="lb-name">${escapeHtml(row.name)}${row.id === tagRound.itId ? " · It" : ""}</span>
+            <span>${(row.tenths / 10).toFixed(1)}s</span>
+          </div>`).join("");
+        const id = tagRound.itId;
+        if (!id) { trickFeedEl.textContent = "Waiting for kickoff…"; return; }
+        const safe = tagRound.clock() < tagRound.graceUntil;
+        const hint = id === myId ? (safe ? "You’re It. Get ready to chase!" : "You’re It. Tag another skater!") :
+          `${roomPlayers.get(id)?.name || "A skater"} is It.`;
+        if (trickFeedEl.textContent !== hint) trickFeedEl.textContent = hint;
+      }
+
+      function renderTagResults() {
+        const rows = tagStandings();
+        const winners = rows.filter(row => row.tenths === rows[0].tenths);
+        document.getElementById("gameover-title").textContent = winners.length === 1
+          ? `${winners[0].name} wins!` : "Ice Tag tie";
+        document.getElementById("gameover-subtitle").textContent = "Least time as It wins.";
+        finalLeaderboardEl.innerHTML = rows.map(row => `
+          <div class="final-row ${row.tenths === rows[0].tenths ? "winner" : ""}">
+            <span class="final-skater">${escapeHtml(row.name)}${row.id === myId ? " (You)" : ""}</span>
+            <span>${(row.tenths / 10).toFixed(1)}s</span>
+          </div>`).join("");
+        const restart = document.getElementById("restart-btn");
+        restart.classList.toggle("hidden", !isHost);
+        restart.textContent = "Back to party";
+        gameoverScreen.classList.remove("hidden");
+      }
       let raceStartAt = 0;
       let lastRaceBroadcast = -Infinity;
       let alignGuestClock = false;
@@ -2143,6 +2285,16 @@
         return 0;
       }
 
+      function fillOpenSkaterSpots() {
+        for (const [id, member] of roomSpectators) {
+          if (roomPlayers.size >= MAX_PLAYERS) break;
+          member.colorIndex = getNextAvailableColorIndex();
+          member.ready = false;
+          roomSpectators.delete(id);
+          roomPlayers.set(id, member);
+        }
+      }
+
       function assignSoccerTeams() {
         let nextTeam = 1;
         roomPlayers.forEach(player => {
@@ -2152,7 +2304,56 @@
       }
 
       function partySnapshot(type, notice) {
-        return { type, mode: gameMode, readyRevision, roundId, players: Array.from(roomPlayers.values()), notice };
+        return { type, mode: gameMode, readyRevision, roundId, players: [...roomPlayers.values()],
+          spectators: [...roomSpectators.values()], notice };
+      }
+
+      function spectatorJoinSnapshot() {
+        const states = [localPlayerState()];
+        for (const [id, entry] of remoteSkaters) {
+          states.push(entry.lastState ? {...entry.lastState, id} : {
+            id, x:entry.pos.x, y:entry.pos.y, z:entry.pos.z, heading:entry.heading, spinAngle:0, tilt:0,
+          });
+        }
+        return {
+          ...partySnapshot("WATCH_MATCH"), obstacles:roundObstacleData, states,
+          crystals:crystals.map(c => ({id:c.id, x:c.mesh.position.x, z:c.mesh.position.z,
+            isGolden:c.isGolden, isRed:c.isRed})),
+          finaleStarted, finaleCrystals:finaleStarted ? [] : finaleCrystals,
+          remainingMs:Math.max(0, roundDeadline - performance.now()), chatHistory:partyChatHistory.slice(),
+          race:gameMode === "race" ? {elapsed:raceClockMs(), racers:raceStandings()} : null,
+          soccer:gameMode === "soccer" ? {ball:soccerGame.state(), scores:{...soccerTeamScores}} : null,
+          tag:gameMode === "tag" ? tagSnapshot() : null, ended:gameState === "GAMEOVER",
+        };
+      }
+
+      function applySpectatorSnapshot(data) {
+        roundDeadline = performance.now() + data.remainingMs;
+        timeLeft = data.remainingMs / 1000;
+        timeEl.textContent = Math.ceil(timeLeft);
+        if (data.finaleStarted) beginFinale();
+        for (const state of data.states) {
+          if (!roomPlayers.has(state.id)) continue;
+          applyRemotePlayerState(state.id, state);
+          const entry = remoteSkaters.get(state.id);
+          entry.pos.copy(entry.targetPos);
+          entry.heading = entry.targetHeading;
+        }
+        if (data.race) {
+          for (const r of data.race.racers) {
+            if (!raceRunners.has(r.id)) raceRunners.set(r.id, {
+              id:r.id, name:r.name, colorCss:r.colorCss, runner:raceCourse.createRunner(0),
+            });
+          }
+          receiveRaceUpdate(data.race);
+        }
+        if (data.soccer) {
+          soccerGame.applyState(data.soccer.ball);
+          applySoccerTeamScores(data.soccer.scores);
+        }
+        if (data.tag) receiveTagSnapshot(data.tag);
+        updateLiveLeaderboard();
+        if (data.ended && gameState === "PLAYING") endGame();
       }
 
       function syncRosterToAll(notice, joiningConnection) {
@@ -2193,7 +2394,7 @@
       }
 
       function publishPartyChat(playerId, text) {
-        const player = roomPlayers.get(playerId);
+        const player = roomPlayers.get(playerId) || roomSpectators.get(playerId);
         if (!player || !text) return;
         const id = (partyChatHistory.at(-1)?.id ?? 0) + 1;
         const message = { id, playerId, name: player.name, colorIndex: player.colorIndex, text };
@@ -2203,7 +2404,7 @@
 
       function sendPartyChat(value) {
         const text = partyChatText(value);
-        if (!text || gameState !== "LOBBY" || !roomPlayers.has(myId)) return false;
+        if (!text || gameState !== "LOBBY" || (!roomPlayers.has(myId) && !roomSpectators.has(myId))) return false;
         if (isHost) publishPartyChat(myId, text);
         else if (hostConn?.open) hostConn.send({ type: "SEND_CHAT", text, roundId });
         else return false;
@@ -2215,6 +2416,7 @@
             !RaceUI.isGameMode(mode)) return;
         if (mode === "tricks" && !partySupportsFreestyle()) return;
         if (mode === "soccer" && !partySupportsSoccer()) return;
+        if (mode === "tag" && !partySupportsTag()) return;
         gameMode = mode;
         resetPartyReadiness();
         previewArena(mode);
@@ -2235,16 +2437,26 @@
         return false;
       }
 
+      function partySupportsTag() {
+        const olderGuest = Array.from(roomPlayers.values()).find(p => !p.isHost && !p.supportsTag);
+        if (!olderGuest) return true;
+        syncRosterToAll(`${olderGuest.name} needs to refresh and rejoin for Ice Tag.`);
+        return false;
+      }
+
       function removePartyMember(id, connection, notice) {
         if (guestConns.get(id) !== connection) return;
         guestConns.delete(id);
-        roomPlayers.delete(id);
+        const wasSkating = roomPlayers.delete(id);
+        roomSpectators.delete(id);
         removeRemoteSkater(id);
         if (gameState === "LOBBY") {
+          fillOpenSkaterSpots();
           syncRosterToAll(notice);
-        } else {
+        } else if (wasSkating) {
           broadcastFromHost({ type: "PLAYER_LEFT", id });
           if (gameState !== "PLAYING") return;
+          if (gameMode === "tag") leaveTagRound(id);
           const racer = raceRunners.get(id);
           if (gameMode === "race" && racer && racer.finishMs === null) {
             racer.withdrawn = true;
@@ -2258,7 +2470,7 @@
         if (!isHost || gameState !== "LOBBY" || id === myId) return;
         const connection = guestConns.get(id);
         if (!connection) return;
-        const name = roomPlayers.get(id).name;
+        const name = (roomPlayers.get(id) || roomSpectators.get(id)).name;
         if (connection.open) connection.send({ type: "KICKED" });
         removePartyMember(id, connection, `${name} was removed from the party.`);
         setTimeout(() => connection.close(), 1000);
@@ -2275,7 +2487,8 @@
           clearTimeout(handshakeTimer);
           finished = true;
           if (peer !== attempt || guestConns.get(id) !== connection) return;
-          removePartyMember(id, connection, `${roomPlayers.get(id).name} left the party.`);
+          const member = roomPlayers.get(id) || roomSpectators.get(id);
+          removePartyMember(id, connection, `${member.name} left the party.`);
         }
         connection.on("close", release);
         connection.on("error", () => { release(); connection.close(); });
@@ -2284,7 +2497,9 @@
           if (data.type === "JOIN_REQUEST") {
             if (admitted) return;
             clearTimeout(handshakeTimer);
-            if (gameState !== "LOBBY" || roomPlayers.size >= MAX_PLAYERS || guestConns.has(id)) {
+            const watching = gameState !== "LOBBY" || roomPlayers.size >= MAX_PLAYERS;
+            const accepting = ["LOBBY", "PLAYING", "GAMEOVER"].includes(gameState);
+            if (!accepting || (watching && data.supportsSpectating !== true) || guestConns.has(id)) {
               finished = true;
               connection.send({ type: gameState !== "LOBBY" ? "ROUND_RUNNING" : "ROOM_FULL" });
               setTimeout(() => connection.close(), 1000);
@@ -2295,12 +2510,17 @@
             admitted = true;
             guestConns.set(id, connection);
             const supportsFreestyle = data.supportsFreestyle === true;
-            roomPlayers.set(id, {
+            const members = watching ? roomSpectators : roomPlayers;
+            members.set(id, {
               id, name, colorIndex, isHost: false, score: 0, ready: false,
               supportsFreestyle, supportsRockSizes: data.supportsRockSizes === true,
-              supportsSoccer: data.supportsSoccer === true,
+              supportsSoccer: data.supportsSoccer === true, supportsTag: data.supportsTag === true,
             });
-            const notice = gameMode === "tricks" && !supportsFreestyle
+            if (gameState !== "LOBBY") {
+              connection.send(spectatorJoinSnapshot());
+              return;
+            }
+            const notice = watching ? `${name} is waiting for a skating spot.` : gameMode === "tricks" && !supportsFreestyle
               ? `${name}, open the host’s invite link and rejoin to play Freestyle.`
               : `${name} joined the party.`;
             syncRosterToAll(notice, connection);
@@ -2318,12 +2538,14 @@
             return;
           }
           if (gameState !== "PLAYING" || data.roundId !== roundId) return;
+          if (!roomPlayers.has(id) || (gameMode === "race" && raceRunners.get(id)?.finishMs != null)) return;
           if (data.type === "PLAYER_STATE") {
+            if (gameMode === "tag" && ![data.x, data.y, data.z, data.heading].every(Number.isFinite)) return;
             if (gameMode === "race") {
               if (!Number.isFinite(data.x) || !Number.isFinite(data.z)) return;
               data.spinAngle = 0;
               recordRacePosition(id, data);
-            } else if (gameMode !== "soccer") {
+            } else if (gameMode !== "soccer" && gameMode !== "tag") {
               roomPlayers.get(id).score = data.score;
             }
             applyRemotePlayerState(id, data);
@@ -2331,7 +2553,7 @@
               ...data, id,
               ...(gameMode === "soccer" ? {score:roomPlayers.get(id).score} : {}),
             }, id);
-          } else if (gameMode === "race") {
+          } else if (gameMode === "race" || gameMode === "tag") {
             return;
           } else if (gameMode === "soccer" && data.type === "SOCCER_KICK") {
             const remote = remoteSkaters.get(id);
@@ -2349,7 +2571,8 @@
             removeCrystalById(data.id);
             if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
             broadcastFromHost(data, id);
-          } else if (gameMode !== "soccer" && data.type === "PLAYER_COLLISION") {
+          } else if ((gameMode === "crystal" || gameMode === "tricks") && data.type === "PLAYER_COLLISION" &&
+              data.idA === id && data.idB !== id && roomPlayers.has(data.idB)) {
             broadcastFromHost(data, id);
           }
         });
@@ -2382,15 +2605,21 @@
         });
       });
 
-      document.getElementById("join-btn").addEventListener("click", () => {
+      document.getElementById("join-btn").addEventListener("click", event => {
+        if (peer && !isMultiplayer) {
+          returnToMenu("Join cancelled.");
+          return;
+        }
         const code = document.getElementById("room-input").value.trim().toUpperCase();
         if (!/^[A-Z2-9]{4}$/.test(code)) {
           lobbyStatus.textContent = "Enter the four-character code from your host.";
           return;
         }
-        const attempt = openPeer(undefined, `Joining rink ${code}…`,
-          "Connection timed out. Check the host’s invite link and try again. Your network may block peer connections.");
+        const attempt = openPeer(undefined, "Contacting the room service…",
+          "The room service did not answer. Check your connection and try joining again.");
         if (!attempt) return;
+        event.currentTarget.disabled = false;
+        event.currentTarget.textContent = "Cancel";
         let admitted = false;
         let buildIndex = 0;
         attempt.on("error", error => {
@@ -2418,13 +2647,16 @@
         });
         function connectToRoom() {
           const build = roomBuilds[buildIndex];
+          if (!build.revision) lobbyStatus.textContent = `Connecting to host ${code}…`;
           const connection = attempt.connect(build.prefix + code, { reliable: true });
           if (!connection) { returnToMenu("Could not open a connection to the host. Try joining again."); return; }
           hostConn = connection;
           clearTimeout(connectionTimer);
           connectionTimer = setTimeout(() => {
             if (peer === attempt && hostConn === connection) {
-              returnToMenu(`Timed out connecting to ${code}. Ask the host to check their connection and send their invite link.`);
+              returnToMenu(connection.open
+                ? "Connected, but the host did not send the lobby. Ask the host to reopen the party."
+                : `Couldn’t connect to ${code}. Keep the host’s tab open and try a different network or hotspot.`);
             }
           }, CONNECTION_TIMEOUT);
           connection.on("open", () => {
@@ -2437,7 +2669,15 @@
               lobbyStatus.append(link);
               return;
             }
-            connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true, supportsSoccer:true });
+            lobbyStatus.textContent = "Connected. Waiting for the lobby…";
+            clearTimeout(connectionTimer);
+            connectionTimer = setTimeout(() => {
+              if (peer === attempt && hostConn === connection && !admitted) {
+                returnToMenu("Connected, but the host did not send the lobby. Ask the host to reopen the party.");
+              }
+            }, CONNECTION_TIMEOUT);
+            connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true,
+              supportsSoccer:true, supportsTag:true, supportsSpectating:true });
           });
           connection.on("close", () => {
             if (peer === attempt && hostConn === connection) returnToMenu(admitted
@@ -2461,29 +2701,37 @@
                 : "The party is in a round. Try again when the host reopens the lobby.");
               return;
             }
-            if (data.type === "ROSTER_UPDATE" || data.type === "INIT_MATCH" || data.type === "RETURN_TO_LOBBY") {
-              if (!Array.isArray(data.players) || !data.players.some(p => p.id === myId)) return;
+            if (["ROSTER_UPDATE","INIT_MATCH","WATCH_MATCH","RETURN_TO_LOBBY"].includes(data.type)) {
+              const viewers = data.spectators || [];
+              if (!Array.isArray(data.players) || !Array.isArray(viewers) ||
+                  ![...data.players, ...viewers].some(p => p.id === myId)) return;
               readyRevision = data.readyRevision;
               roundId = data.roundId;
               const oldMode = gameMode;
               gameMode = RaceUI.isGameMode(data.mode) ? data.mode : "crystal";
               roomPlayers.clear();
               data.players.forEach(p => roomPlayers.set(p.id,p));
-              myColorIndex = roomPlayers.get(myId).colorIndex;
+              roomSpectators.clear();
+              viewers.forEach(p => roomSpectators.set(p.id,p));
+              myColorIndex = (roomPlayers.get(myId) || roomSpectators.get(myId)).colorIndex;
               if (!admitted && Array.isArray(data.chatHistory)) {
                 partyChatHistory.splice(0, partyChatHistory.length, ...data.chatHistory.slice(-PARTY_CHAT_LIMIT));
               }
               if (!admitted || data.type === "RETURN_TO_LOBBY") {
                 admitted = true;
                 isMultiplayer = true;
-                showWaitingRoom(code);
+                if (data.type === "WATCH_MATCH") {
+                  clearTimeout(connectionTimer);
+                  partyCode = code;
+                } else showWaitingRoom(code);
               } else if (data.type === "ROSTER_UPDATE") {
                 if (gameMode !== oldMode) previewArena(gameMode);
                 renderWaitingRoomRoster();
               }
               document.getElementById("party-status").textContent = data.notice || "";
-              if (data.type === "INIT_MATCH") {
+              if (data.type === "INIT_MATCH" || data.type === "WATCH_MATCH") {
                 startMultiplayerMatch(data.obstacles, data.crystals, data.finaleCrystals);
+                if (data.type === "WATCH_MATCH") applySpectatorSnapshot(data);
               }
               return;
             }
@@ -2495,13 +2743,17 @@
               removeRemoteSkater(data.id);
               if (gameState === "PLAYING") updateLiveLeaderboard();
             } else if (gameState === "PLAYING" && data.roundId === roundId) {
-              if (data.type === "PLAYER_STATE") {
+              if (data.type === "ROUND_OVER" && roomSpectators.has(myId)) {
+                endGame();
+              } else if (data.type === "PLAYER_STATE") {
                 const p = roomPlayers.get(data.id);
                 if (!p) return;
                 if (gameMode !== "race") p.score = data.score;
                 applyRemotePlayerState(data.id, data);
               } else if (gameMode === "race") {
                 if (data.type === "RACE_UPDATE") receiveRaceUpdate(data);
+              } else if (gameMode === "tag" && data.type === "TAG_STATE") {
+                receiveTagSnapshot(data);
               } else if (gameMode === "soccer" && data.type === "SOCCER_STATE") {
                 soccerGame?.applyState(data.ball);
               } else if (gameMode === "soccer" && data.type === "SOCCER_GOAL") {
@@ -2517,7 +2769,7 @@
               } else if (gameMode === "crystal" && data.type === "CRYSTAL_TAKEN") {
                 removeCrystalById(data.id);
                 if (data.nextCrystal) addCrystalFromData(data.nextCrystal);
-              } else if (gameMode !== "soccer" && data.type === "PLAYER_COLLISION") {
+              } else if (!isSpectatingRound() && (gameMode === "crystal" || gameMode === "tricks") && data.type === "PLAYER_COLLISION") {
                 applyCollisionPenalty(data.idA, data.idB);
               }
             }
@@ -2534,6 +2786,13 @@
 
       function launchHostMatch() {
         if (!isHost || gameState !== "LOBBY") return;
+        if (gameMode === "tag") {
+          if (!partySupportsTag()) return;
+          if (roomPlayers.size < 2) {
+            syncRosterToAll("Ice Tag needs at least two skaters.");
+            return;
+          }
+        }
         if (gameMode === "tricks" && !partySupportsFreestyle()) return;
         if (gameMode === "soccer" && !partySupportsSoccer()) return;
         resetPartyReadiness();
@@ -2552,6 +2811,7 @@
           roundId,
           ...layout,
           players: playerList,
+          spectators: [...roomSpectators.values()],
         });
 
         startMultiplayerMatch(layout.obstacles, layout.crystals, layout.finaleCrystals);
@@ -2614,9 +2874,36 @@
         remoteSkaters.forEach((_, peerId) => removeRemoteSkater(peerId));
       }
 
+      function localPlayerState() {
+        return {
+          type: "PLAYER_STATE",
+          roundId,
+          id: myId,
+          x: skater.pos.x,
+          y: skater.pos.y,
+          z: skater.pos.z,
+          heading: skater.heading,
+          spinAngle: skater.spinAngle,
+          tilt: skater.tilt,
+          isAirborne: skater.isAirborne,
+          isBraking: skater.isBraking,
+          ...(gameMode === "race" ? {} : {
+            score: gameMode === "soccer" ? roomPlayers.get(myId)?.score || 0 : score,
+            turnYaw: skater.turnYaw,
+            turnPose: skater.turnPose,
+            duckPose: skater.duckPose,
+            splitPose: skater.splitPose,
+            flipPitch: skater.flipPitch,
+            flipTuck: skater.flipTuck,
+            fall: skater.fall,
+          }),
+        };
+      }
+
       function applyRemotePlayerState(peerId, data) {
         if (peerId === myId) return;
         const entry = ensureRemoteSkater(peerId);
+        if (isHost) entry.lastState = data;
         entry.targetPos.set(data.x, data.y, data.z);
         entry.targetHeading = data.heading;
         entry.tilt = data.tilt;
@@ -2768,6 +3055,7 @@
       }
 
       function generateRoundLayout(playerCount, useRockSizes = true) {
+        if (gameMode === "tag") return {obstacles: TagArena.launchBanks(), crystals: [], finaleCrystals: []};
         let obstacles;
         if (gameMode === "race") {
           showCourse(true);
@@ -3025,7 +3313,7 @@
         skater.jumpSource = source;
         const fromSnowbank = source === "snowbank";
         skater.vel.y = fromSnowbank ? 17.5 : 8.5;
-        skater.splitState = fromSnowbank && gameMode !== "race" ? "ready" : null;
+        skater.splitState = fromSnowbank && (gameMode === "tricks" || gameMode === "crystal") ? "ready" : null;
         skater.splitPose = 0;
         skater.spinAngle = 0;
         skater.minSpinAngle = 0;
@@ -3043,6 +3331,13 @@
           return;
         }
         if (gameState !== "PLAYING" || pauseMenuOpen) return;
+        if (isSpectatingRound()) {
+          if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
+            e.preventDefault();
+            if (!e.repeat) cycleSpectator(e.code === "ArrowLeft" ? -1 : 1);
+          }
+          return;
+        }
         keys[e.code] = true;
         if (gameMode === "race") return;
         if (gameMode === "soccer") {
@@ -3057,6 +3352,13 @@
               trickFeedEl.textContent = "Skate closer to the ball to kick.";
             }
             e.preventDefault();
+          }
+          return;
+        }
+        if (gameMode === "tag") {
+          if (e.code === "Space" && !e.repeat && !skater.isAirborne) {
+            e.preventDefault();
+            startJump("space");
           }
           return;
         }
@@ -3081,7 +3383,7 @@
       });
       window.addEventListener("keyup", (e) => {
         keys[e.code] = false;
-        if (pauseMenuOpen) return;
+        if (pauseMenuOpen || (gameState === "PLAYING" && isSpectatingRound())) return;
         if (e.code === "KeyC" && gameState === "PLAYING" && gameMode !== "race") releaseDuck();
         if (e.code === "KeyS" && skater.flipState === "tucked") {
           const upright = Math.abs(skater.flipPitch + fullFlip) <= flipLandingTolerance;
@@ -3093,7 +3395,7 @@
        * CARVE SKATE BLADE MARKS INTO THE 3D ICE TEXTURE
        */
       function carveSkaterTrails(entity, speed) {
-        if (entity.isAirborne || speed < 1.5) {
+        if (entity.isAirborne || speed < 1.5 || (gameMode === "tag" && entity.pos.y > 1)) {
           entity.prevLeftUV = null;
           entity.prevRightUV = null;
           return;
@@ -3147,12 +3449,17 @@
        * MATCH START / END FLOW
        */
       function resetCommonMatchState(obstacleData, crystalData, reds) {
+        roundObstacleData = obstacleData;
+        resetSpectatorView();
         hidePauseMenu();
         interruptGroundTricks();
         sound.init();
         cancelAnimationFrame(frameRequest);
         const racing = gameMode === "race";
         RaceUI.setMode(gameMode);
+        tagRound = gameMode === "tag" ? new IceTag.Round(isHost ? Array.from(roomPlayers.keys()) : []) : null;
+        if (tagRound && !drawTagTrail) drawTagTrail = IceTag.makeTrail(scene);
+        lastTagBroadcast = -Infinity;
         const exitLabel = isHost ? "Close party" : "Leave party";
         const rinkExit = document.getElementById("crystal-leave");
         rinkExit.hidden = racing || (!isMultiplayer && gameMode !== "soccer");
@@ -3160,6 +3467,7 @@
         document.getElementById("race-leave").textContent = isMultiplayer ? exitLabel : "Leave race";
         showCourse(racing);
         showSoccer(gameMode === "soccer");
+        showTagArena(gameMode === "tag");
         soccerGame?.reset();
         soccerTeamScores = {1:0, 2:0};
         collisionPenaltyTimes.clear();
@@ -3170,7 +3478,7 @@
           resetRaceTiming(roster);
         }
         score = 0;
-        timeLeft = gameMode === "tricks" ? 120 : gameMode === "soccer" ? 90 : 60;
+        timeLeft = gameMode === "tag" ? IceTag.duration : gameMode === "tricks" ? 120 : gameMode === "soccer" ? 90 : 60;
         timeEl.textContent = timeLeft;
         roundDeadline = performance.now() + timeLeft * 1000;
         finaleStarted = false;
@@ -3179,7 +3487,8 @@
         document.getElementById("rush-label").hidden = true;
         trickFeedEl.textContent = racing ? "" : gameMode === "soccer"
           ? isMultiplayer
-            ? `Attack the ${roomPlayers.get(myId).team === 1 ? "mint" : "gold"} goal. Skate to the ball to dribble.`
+            ? roomSpectators.has(myId) ? "Team 1 attacks mint. Team 2 attacks gold."
+              : `Attack the ${roomPlayers.get(myId).team === 1 ? "mint" : "gold"} goal. Skate to the ball to dribble.`
             : "Skate to the ball to dribble. Aim for either goal and press Space."
           : "Skate into a curve. Tap E and hold the curve for a three-turn.";
 
@@ -3235,6 +3544,7 @@
       }
 
       function startSoloGame() {
+        if (RaceUI.selectedMode() === "tag") return;
         sanitizeName();
         gameMode = RaceUI.selectedMode();
         isMultiplayer = false;
@@ -3257,8 +3567,8 @@
 
       function startMultiplayerMatch(obstacleData, crystalData, reds) {
         isMultiplayer = true;
-        assignSoccerTeams();
         rebuildLocalRig(myColorIndex);
+        localRig.group.visible = localRig.shadow.visible = !roomSpectators.has(myId);
         clearAllRemoteSkaters();
 
         const orderedIds = Array.from(roomPlayers.keys());
@@ -3270,7 +3580,6 @@
         roomPlayers.forEach(player => { if (gameMode === "soccer") soccerTeamCounts[player.team]++; });
 
         roomPlayers.forEach((p, id) => {
-          p.score = 0;
           const idx = orderedIds.indexOf(id);
           const ang = (idx / total) * Math.PI * 2;
           let start = gameMode === "race" ? raceCourse.spawn(idx) :
@@ -3299,6 +3608,13 @@
       }
 
       function endGame() {
+        if (isHost && gameMode !== "race") {
+          for (const id of roomSpectators.keys()) {
+            const connection = guestConns.get(id);
+            if (connection?.open) connection.send({type:"ROUND_OVER", roundId});
+          }
+        }
+        resetSpectatorView();
         gameState = "GAMEOVER";
         interruptGroundTricks();
         hidePauseMenu();
@@ -3313,6 +3629,10 @@
         if (gameMode === "race") {
           RaceUI.results({entries:raceStandings(), myId, canRestart:!isMultiplayer || isHost});
           if (isMultiplayer && isHost) document.getElementById("restart-btn").textContent = "Back to party";
+          return;
+        }
+        if (gameMode === "tag" && tagRound) {
+          renderTagResults();
           return;
         }
         if (isMultiplayer && gameMode === "soccer") {
@@ -3454,12 +3774,48 @@
       /**
        * PHYSICS & NETWORK SYNC UPDATE
        */
+      function placeSkaterShadow(rig, pos) {
+        const floor = gameMode === "tag" ? TagArena.surfaceBelow(pos.x, pos.y, pos.z) : 0;
+        rig.shadow.position.set(pos.x, floor + .03, pos.z);
+        rig.shadow.scale.setScalar(Math.max(.4, 1 - (pos.y - floor) / 14));
+      }
+
+      function updateRemoteSkaterVisual(entry, dt) {
+        const prevPos = entry.pos.clone();
+        entry.pos.lerp(entry.targetPos, 1 - Math.pow(0.001, dt));
+        entry.heading += (entry.targetHeading - entry.heading) * 12 * dt;
+
+        const rSpeed = entry.pos.distanceTo(prevPos) / Math.max(dt, 0.001);
+        carveSkaterTrails(entry, rSpeed);
+
+        entry.rig.group.position.copy(entry.pos);
+        entry.rig.group.rotation.y = entry.heading;
+        entry.rig.body.rotation.y = entry.spinAngle + entry.turnYaw;
+        setBodyLean(entry.rig, entry.tilt);
+
+        placeSkaterShadow(entry.rig, entry.pos);
+
+        // Project nametag above remote skater
+        const tagPos = entry.pos
+          .clone()
+          .add(new THREE.Vector3(0, 3.8, 0))
+          .project(camera);
+        if (tagPos.z < 1) {
+          entry.tagEl.style.display = "block";
+          entry.tagEl.style.left = `${(tagPos.x * 0.5 + 0.5) * window.innerWidth}px`;
+          entry.tagEl.style.top = `${(-tagPos.y * 0.5 + 0.5) * window.innerHeight}px`;
+        } else {
+          entry.tagEl.style.display = "none";
+        }
+      }
+
       function updatePhysics(dt) {
         const racing = gameMode === "race";
         const soccer = gameMode === "soccer";
+        const tagging = gameMode === "tag";
         const raceLocked = racing && (raceClockMs() < 0 || raceRunners.get(myId)?.finishMs != null);
         if (raceLocked) skater.vel.set(0, 0, 0);
-        if (!racing) {
+        if (!racing && !tagging) {
           timeLeft = (roundDeadline - performance.now()) / 1000;
           if (timeLeft <= 0) {
             timeLeft = 0;
@@ -3485,7 +3841,7 @@
 
         const turnInput = canSkate ? steeringInput() : 0;
 
-        const trickJump = skater.jumpSource === "snowbank" && !racing && !soccer;
+        const trickJump = skater.jumpSource === "snowbank" && !racing && !soccer && !tagging;
         if (trickJump) {
           const timeToLand = (skater.vel.y + Math.sqrt(skater.vel.y ** 2 + 2 * gravity * skater.pos.y)) / gravity;
           const airDt = Math.min(dt, timeToLand);
@@ -3557,21 +3913,28 @@
           skater.vel.x *= scale;
           skater.vel.z *= scale;
         }
-        if (!racing) {
+        if (!racing && !soccer && !tagging) {
           const forwardSpeed = skater.vel.dot(forward);
           if (duck || skater.duckPose) updateDuck(dt, turnInput, forwardSpeed);
           else updateThreeTurn(dt, turnInput, forwardSpeed);
         }
 
+        const fromX = skater.pos.x, fromY = skater.pos.y, fromZ = skater.pos.z;
         skater.pos.addScaledVector(skater.vel, dt);
+        if (gameMode === "tag" && !skater.isAirborne && fromY === TagArena.height &&
+            !TagArena.hasIce(skater.pos.x, skater.pos.z)) {
+          skater.jumpSource = "drop";
+        }
         if (skater.isAirborne) {
           skater.pos.y -= 0.5 * gravity * dt * dt;
           skater.vel.y -= gravity * dt;
         }
 
         // Landing Check
-        if (skater.pos.y <= 0 && skater.isAirborne) {
-          skater.pos.y = 0;
+        const landingY = gameMode === "tag" && skater.isAirborne && skater.vel.y <= 0
+          ? TagArena.landingHeight(fromX, fromY, fromZ, skater.pos) : 0;
+        if (skater.pos.y <= landingY && skater.isAirborne) {
+          skater.pos.y = landingY;
           skater.vel.y = 0;
           skater.jumpSource = null;
           skater.spinAngle = 0;
@@ -3647,8 +4010,7 @@
         setBodyPose(localRig, skater.flipPitch, skater.flipTuck, skater.fall, skater.duckPose);
         setBodyLean(localRig, skater.tilt);
 
-        localRig.shadow.position.set(skater.pos.x, 0.03, skater.pos.z);
-        localRig.shadow.scale.setScalar(Math.max(0.4, 1 - skater.pos.y / 14));
+        placeSkaterShadow(localRig, skater.pos);
 
         carveSkaterTrails(skater, currentSpeed);
         sound.updateScrape(currentSpeed, skater.isAirborne, skater.isBraking);
@@ -3660,41 +4022,18 @@
         }] : [];
         if (isMultiplayer) {
           remoteSkaters.forEach((entry, remoteId) => {
-            const prevPos = entry.pos.clone();
-            entry.pos.lerp(entry.targetPos, 1 - Math.pow(0.001, dt));
-            entry.heading += (entry.targetHeading - entry.heading) * 12 * dt;
-
-            const rSpeed = entry.pos.distanceTo(prevPos) / Math.max(dt, 0.001);
+            if (racing && raceRunners.get(remoteId)?.finishMs != null) {
+              entry.rig.group.visible = entry.rig.shadow.visible = false;
+              entry.tagEl.style.display = "none";
+              return;
+            }
+            updateRemoteSkaterVisual(entry, dt);
             if (soccer && !entry.isAirborne && entry.pos.y < 1.1) {
               const ballContactPos = isHost ? entry.targetPos : entry.pos;
               soccerActors.push({
                 id:remoteId, x:ballContactPos.x, z:ballContactPos.z,
                 heading:isHost ? entry.targetHeading : entry.heading, team:roomPlayers.get(remoteId)?.team,
               });
-            }
-            carveSkaterTrails(entry, rSpeed);
-
-            entry.rig.group.position.copy(entry.pos);
-            entry.rig.group.rotation.y = entry.heading;
-            entry.rig.body.rotation.y = entry.spinAngle + entry.turnYaw;
-            setBodyLean(entry.rig, entry.tilt);
-
-            entry.rig.shadow.position.set(entry.pos.x, 0.03, entry.pos.z);
-            entry.rig.shadow.scale.setScalar(
-              Math.max(0.4, 1 - entry.pos.y / 14),
-            );
-
-            // Project nametag above remote skater
-            const tagPos = entry.pos
-              .clone()
-              .add(new THREE.Vector3(0, 3.8, 0))
-              .project(camera);
-            if (tagPos.z < 1) {
-              entry.tagEl.style.display = "block";
-              entry.tagEl.style.left = `${(tagPos.x * 0.5 + 0.5) * window.innerWidth}px`;
-              entry.tagEl.style.top = `${(-tagPos.y * 0.5 + 0.5) * window.innerHeight}px`;
-            } else {
-              entry.tagEl.style.display = "none";
             }
 
             const p2pDist = skater.pos.distanceTo(entry.pos);
@@ -3703,16 +4042,17 @@
               !entry.isAirborne &&
               skater.pos.y < 1 &&
               entry.pos.y < 1;
-            const activeRacers = racing && !raceLocked && raceRunners.get(remoteId)?.finishMs == null;
-            if ((activeRacers || soccer) && bothGrounded && p2pDist < 1.4) {
+            const activeRacers = racing && !raceLocked;
+            if (((activeRacers || soccer) && bothGrounded || tagging) && p2pDist < 1.4) {
               const away = skater.pos.clone().sub(entry.pos);
+              away.y = 0;
               if (away.lengthSq() === 0) away.x = myId < remoteId ? -1 : 1;
               away.normalize();
               skater.pos.addScaledVector(away, (1.4-p2pDist)*.55);
               const closing = skater.vel.dot(away);
-              if (closing < 0) skater.vel.addScaledVector(away, -closing * (soccer ? 0.45 : 1.2));
+              if (closing < 0) skater.vel.addScaledVector(away, -closing * (racing ? 1.2 : 0.45));
               if (racing) raceCourse.constrain(skater.pos, skater.vel);
-            } else if (!racing && !soccer &&
+            } else if (!racing && !soccer && !tagging &&
               p2pDist < 1.4 &&
               bothGrounded &&
               now - (entry.lastCollisionTime || 0) > 1500
@@ -3739,29 +4079,7 @@
           netSendTimer += dt;
           if (netSendTimer >= 0.04) {
             netSendTimer = 0;
-            const statePayload = {
-              type: "PLAYER_STATE",
-              roundId,
-              id: myId,
-              x: skater.pos.x,
-              y: skater.pos.y,
-              z: skater.pos.z,
-              heading: skater.heading,
-              spinAngle: skater.spinAngle,
-              tilt: skater.tilt,
-              isAirborne: skater.isAirborne,
-              isBraking: skater.isBraking,
-              ...(racing ? {} : {
-                score: soccer ? roomPlayers.get(myId)?.score || 0 : score,
-                turnYaw: skater.turnYaw,
-                turnPose: skater.turnPose,
-                duckPose: skater.duckPose,
-                splitPose: skater.splitPose,
-                flipPitch: skater.flipPitch,
-                flipTuck: skater.flipTuck,
-                fall: skater.fall,
-              }),
-            };
+            const statePayload = localPlayerState();
 
             if (isHost) {
               const me = roomPlayers.get(myId);
@@ -3788,10 +4106,7 @@
         // Crystal Collisions & Animation
         for (let i = crystals.length - 1; i >= 0; i--) {
           const c = crystals[i];
-          c.phase += 3.5 * dt;
-          c.mesh.rotation.y += 2.2 * dt;
-          c.mesh.position.y = 1.5 + Math.sin(c.phase) * 0.25;
-          c.ring.scale.setScalar(1 + Math.sin(c.phase) * 0.15);
+          animateCrystal(c, dt);
 
           const dist = Math.hypot(
             skater.pos.x - c.mesh.position.x,
@@ -3843,7 +4158,7 @@
             if (dist >= obs.radius + 0.7 || skater.isAirborne || skater.pos.y > 1.1) continue;
             if (skater.fall === 0 && currentSpeed > 10) {
               startJump("snowbank");
-              if (!racing) trickFeedEl.textContent = "Tap E at the peak for a split jump.";
+              if (!racing && !tagging) trickFeedEl.textContent = "Tap E at the peak for a split jump.";
               spawnIceParticles(skater.pos, 10, 0xe4f7ff);
               continue;
             }
@@ -3866,20 +4181,20 @@
           skater.vel.x = pushDir.x * 14;
           skater.vel.z = pushDir.z * 14;
           localRig.group.position.copy(skater.pos);
-          localRig.shadow.position.set(skater.pos.x, 0.03, skater.pos.z);
+          placeSkaterShadow(localRig, skater.pos);
 
           const penalty = obs.isSnowbank ? 75 : 150;
-          score = Math.max(0, score - penalty);
+          if (!tagging) score = Math.max(0, score - penalty);
           screenShake = 0.6;
           sound.playLand(false);
           spawnIceParticles(skater.pos, 16, 0xff4d6d);
-          if (!racing) {
+          if (!racing && !tagging) {
             spawn3DPopup(skater.pos.clone().add(new THREE.Vector3(0, 3, 0)), `-${penalty}`, "#ff4d6d");
             trickFeedEl.textContent = obs.isSnowbank ? "Caught a snowbank. −75" : "Hit a rock. −150";
           }
         }
 
-        if (!racing) scoreGroundTricks();
+        if (!racing && !soccer && !tagging) scoreGroundTricks();
 
         // Update 3D Ice Particles
         for (let i = particles.length - 1; i >= 0; i--) {
@@ -3928,8 +4243,94 @@
             ),
           );
         camera.lookAt(lookTarget);
+        if (gameMode === "tag") setTagArenaView(skater.pos, dt);
 
         skyDome.position.copy(camera.position);
+        if (timestampForHud >= .12) {
+          updateLiveLeaderboard();
+          timestampForHud = 0;
+        }
+      }
+
+      function animateCrystal(c, dt) {
+        c.phase += 3.5 * dt;
+        c.mesh.rotation.y += 2.2 * dt;
+        c.mesh.position.y = 1.5 + Math.sin(c.phase) * 0.25;
+        c.ring.scale.setScalar(1 + Math.sin(c.phase) * 0.15);
+      }
+
+      const spectatorBar = document.getElementById("spectator-bar");
+      const watchedName = document.getElementById("watch-name");
+      const watchPrev = document.getElementById("watch-prev");
+      const watchNext = document.getElementById("watch-next");
+      const watchPosition = new THREE.Vector3();
+      const watchLookAt = new THREE.Vector3();
+      let watchedId = null;
+
+      function resetSpectatorView() {
+        spectatorBar.hidden = true;
+        watchedId = null;
+      }
+
+      function canFollow(id) {
+        if (!remoteSkaters.has(id) || !roomPlayers.has(id)) return false;
+        if (gameMode !== "race") return true;
+        const racer = raceRunners.get(id);
+        return racer && !racer.withdrawn && racer.finishMs === null;
+      }
+
+      function cycleSpectator(direction) {
+        const available = Array.from(remoteSkaters.keys()).filter(canFollow);
+        if (!available.length) return;
+        const index = available.indexOf(watchedId);
+        watchedId = available[(index + direction + available.length) % available.length];
+        updateLiveLeaderboard();
+      }
+      watchPrev.addEventListener("click", () => cycleSpectator(-1));
+      watchNext.addEventListener("click", () => cycleSpectator(1));
+
+      function updateSpectatorFrame(dt) {
+        if (spectatorBar.hidden) {
+          spectatorBar.hidden = false;
+          localRig.group.visible = localRig.shadow.visible = false;
+          sound.updateScrape(0, false, false);
+          for (const key in keys) keys[key] = false;
+        }
+        if (!canFollow(watchedId)) watchedId = null;
+        let available = 0;
+        const soccerActors = [];
+        for (const [id, entry] of remoteSkaters) {
+          const visible = canFollow(id);
+          entry.rig.group.visible = entry.rig.shadow.visible = visible;
+          if (!visible) { entry.tagEl.style.display = "none"; continue; }
+          updateRemoteSkaterVisual(entry, dt);
+          available++;
+          if (!watchedId) watchedId = id;
+          if (gameMode === "soccer") soccerActors.push({id, x:entry.pos.x, z:entry.pos.z, heading:entry.heading});
+        }
+        const target = remoteSkaters.get(watchedId);
+        const name = roomPlayers.get(watchedId)?.name || "Rink overview";
+        if (watchedName.textContent !== name) watchedName.textContent = name;
+        watchPrev.disabled = watchNext.disabled = available < 2;
+        if (target) {
+          watchPosition.set(-13 * Math.sin(target.heading), 8, -13 * Math.cos(target.heading)).add(target.pos);
+          watchLookAt.set(3 * Math.sin(target.heading), 1.7, 3 * Math.cos(target.heading)).add(target.pos);
+        } else {
+          watchPosition.set(0, 54, 66);
+          watchLookAt.set(0, 0, 0);
+        }
+        camera.position.lerp(watchPosition, 1 - Math.exp(-6 * dt));
+        camera.lookAt(watchLookAt);
+        skyDome.position.copy(camera.position);
+        if (gameMode === "tag") setTagArenaView(target?.pos || watchLookAt, dt);
+        if (gameMode === "race" && isHost) sampleLocalRacer(skater.pos);
+        if (gameMode === "soccer") soccerGame.drawGuest(dt, soccerActors);
+        if (gameMode === "crystal") for (const crystal of crystals) animateCrystal(crystal, dt);
+        if (gameMode !== "race" && gameMode !== "tag") {
+          timeLeft = Math.max(0, (roundDeadline - performance.now()) / 1000);
+          timeEl.textContent = Math.ceil(timeLeft);
+          if (gameMode === "crystal" && timeLeft <= 10 && !finaleStarted) beginFinale();
+        }
         if (timestampForHud >= .12) {
           updateLiveLeaderboard();
           timestampForHud = 0;
@@ -3944,7 +4345,9 @@
 
         if (gameState === "PLAYING") {
           timestampForHud += dt;
-          updatePhysics(dt);
+          if (isSpectatingRound()) updateSpectatorFrame(dt);
+          else updatePhysics(dt);
+          if (gameMode === "tag" && gameState === "PLAYING") updateTagRound();
           if (trailsDirty && timestamp - trailUploadTime > 85) {
             iceTexture.needsUpdate = true;
             trailsDirty = false;

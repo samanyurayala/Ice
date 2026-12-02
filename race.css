@@ -7,14 +7,17 @@
 .mode-picker legend { margin: 0 0 7px; padding: 0; }
 .mode-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border: 1px solid #627982;
   border-radius: 4px;
   background: #0c202d;
 }
-.mode-options label { cursor: pointer; position: relative; }
+.mode-options label { cursor: pointer; position: relative; grid-column: span 2; }
+.mode-options label:nth-last-child(-n+2) { grid-column: span 3; }
+#start-screen:has(input[value="tag"]:checked) #solo-btn { display: none; }
+#start-screen:has(input[value="tag"]:checked) .entry-actions { grid-template-columns: 1fr; }
 .mode-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .mode-options span {
   display: flex;
@@ -39,7 +42,18 @@
 #game-container[data-play-mode="race"] .race-controls { display: inline; }
 #game-container[data-play-mode="soccer"] .crystal-controls { display: none; }
 #game-container[data-play-mode="soccer"] .soccer-controls { display: inline; }
-.soccer-controls { display: none; }
+.soccer-controls, .tag-controls { display: none; }
+#game-container[data-play-mode="tag"] .crystal-controls { display: none; }
+#game-container[data-play-mode="tag"] .tag-controls { display: inline; }
+#spectator-bar:not([hidden]) {
+  position: absolute; z-index: 15; bottom: 16px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; text-align: center;
+}
+#spectator-bar .hud-label, #watch-name { display: block; }
+#watch-name { min-width: 12ch; font: 700 1.05rem/1.2 var(--display); }
+#spectator-bar button { min-width: 36px; min-height: 32px; padding: 0 8px; }
+#spectator-bar:not([hidden]) ~ #controls-hint { display: none; }
+@media (max-width: 650px) { #spectator-bar:not([hidden]) { bottom: 62px; } }
 #game-container[data-play-mode="race"]:not(:has(.overlay-screen:not(.hidden))) #race-hud {
   display: flex;
   position: absolute;

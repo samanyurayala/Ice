@@ -10,6 +10,7 @@ window.RaceUI = (() => {
     tricks: {name: "Freestyle", description: "Two minutes to score with three-turns, shoot-the-duck and midair combos."},
     race: {name: "Track Race", description: "Three laps of Switchback Circuit. First across the line wins."},
     soccer: {name: "Ice Soccer", description: "Score in 90 seconds. Practice solo or play a team match with your party."},
+    tag: {name: "Ice Tag", description: "Chase for 90 seconds. If you’re It, bump another skater to tag them. Least time as It wins."},
   };
 
   function isGameMode(mode) {
@@ -39,7 +40,7 @@ window.RaceUI = (() => {
 
   function setMode(mode) {
     el("game-container").dataset.playMode = mode;
-    el("feed-label").textContent = mode === "soccer" ? "Match feed" : "Trick feed";
+    el("feed-label").textContent = mode === "tag" || mode === "soccer" ? "Match feed" : "Trick feed";
     previousOrder = "";
     previousCountdown = 0;
     goUntil = 0;
@@ -84,7 +85,7 @@ window.RaceUI = (() => {
     c.drawImage(image,0,0);
     for (const entry of entries) {
       const other = remotes.get(entry.id);
-      if (!other || entry.withdrawn) continue;
+      if (!other || entry.id === mine.id || entry.withdrawn || entry.finishMs != null) continue;
       c.beginPath();
       c.arc(u(other.pos.x),v(other.pos.z),5.5,0,Math.PI*2);
       c.fillStyle = entry.colorCss;
@@ -116,7 +117,7 @@ window.RaceUI = (() => {
     const standings = el("race-standings");
     standings.hidden = entries.length === 1;
     if (entries.length > 1) {
-      const order = JSON.stringify(entries.map(e => [e.id, e.name, e.finishMs, e.withdrawn]));
+      const order = JSON.stringify([myId, entries.map(e => [e.id, e.name, e.finishMs, e.withdrawn])]);
       if (order !== previousOrder) {
         previousOrder = order;
         standings.replaceChildren(...entries.map((e, i) => {
