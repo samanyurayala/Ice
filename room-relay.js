@@ -253,7 +253,7 @@ window.RinkRelay = (() => {
         const guestTimedOut = this.id !== hostId && performance.now() - this.lastSuccess > 45000;
         if (!isTemporary(error) || guestTimedOut) {
           const roomGone = [401,403,404,410].includes(error.status);
-          this.close(roomGone ? "The relay room closed." : "The party relay disconnected.", !roomGone);
+          this.close(roomGone ? "The relay room closed." : "The party relay disconnected.", !roomGone, error.status);
           return;
         }
         this.failures++;
@@ -265,7 +265,7 @@ window.RinkRelay = (() => {
       }
     }
 
-    close(reason, leave = true) {
+    close(reason, leave = true, status) {
       if (this.stopped) return;
       this.stopped = true;
       clearTimeout(this.timer);
@@ -278,7 +278,7 @@ window.RinkRelay = (() => {
       this.inFlight = null;
       if (this.registered) {
         if (leave) void post("leave", JSON.stringify(this.identity), true).catch(() => {});
-        if (reason) this.callbacks.onClose?.(reason);
+        if (reason) this.callbacks.onClose?.(reason, status);
       }
     }
   }

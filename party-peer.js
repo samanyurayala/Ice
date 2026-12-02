@@ -1,5 +1,8 @@
 // PeerJS carries direct connections. Each room also listens for guests over HTTPS.
 window.PartyPeer = (() => {
+  const hostRetryMs = 4500;
+  const roomDiscoveryMs = hostRetryMs * 3;
+
   class Events {
     constructor() { this.handlers = new Map(); }
     on(event, fn) {
@@ -26,6 +29,7 @@ window.PartyPeer = (() => {
     }
     start() {
       if (this.closed) return;
+      this.discoveryDeadline = performance.now() + roomDiscoveryMs;
       if (this.canRelay) this.timer = setTimeout(() => this.tryRelay(), 1400);
       if (this.owner.direct?.open) this.tryDirect();
       else if (this.owner.directUnavailable) this.failDirect();
@@ -81,10 +85,11 @@ window.PartyPeer = (() => {
       }).catch(error => {
         if (this.closed || this.acknowledged) return;
         this.relayMissing = error.status === 404 || error.status === 410;
-        if (this.relayMissing && !this.directMissing && !this.retriedRegistration) {
-          this.retriedRegistration = true;
+        const remaining = this.discoveryDeadline - performance.now();
+        if (this.relayMissing && remaining > 0) {
+          // A returning host can be absent from both directories while reclaiming its room.
           this.relay = null;
-          this.timer = setTimeout(() => this.tryRelay(), 1600);
+          this.timer = setTimeout(() => this.tryRelay(), Math.min(1600, remaining));
           return;
         }
         this.relayFailed = true;
@@ -103,7 +108,7 @@ window.PartyPeer = (() => {
       if (this.closed || this.acknowledged || this.selected === connection) return;
       // A late RTC open must not undo an HTTPS join already in progress.
       if (this.open && ((connection === this.direct && this.selected?.open && !retry) || !this.joinRequest)) return;
-      if (!this.relay) clearTimeout(this.timer);
+      if (!this.relay && !this.relayMissing) clearTimeout(this.timer);
       const switching = this.open;
       this.selected = connection;
       this.open = true;
@@ -168,10 +173,11 @@ window.PartyPeer = (() => {
   }
 
   return class PartyPeer extends Events {
-    constructor(hostId, prefix) {
+    constructor(hostId, prefix, {reserveDirectFirst = false} = {}) {
       super();
       this.prefix = prefix;
       this.hosting = Boolean(hostId);
+      this.reserveDirectFirst = this.hosting && reserveDirectFirst;
       const guestId = () => {
         if (crypto.randomUUID) return crypto.randomUUID();
         const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -188,22 +194,34 @@ window.PartyPeer = (() => {
     }
     start() {
       if (this.destroyed) return;
-      if (this.hosting) this.listenOnRelay();
+      if (this.reserveDirectFirst) {
+        this.emit("route", "Checking the old party code…");
+        this.reservationTimer = setTimeout(() => this.failReservation(), 12000);
+      } else if (this.hosting) this.listenOnRelay();
       try {
         const direct = this.direct = new Peer(this.id);
-        direct.on("open", () => {
+        direct.on("open", id => {
           if (this.destroyed) return;
           this.directUnavailable = false;
           if (this.hosting) {
+            if (this.reserveDirectFirst) {
+              if (id !== this.id) { this.failReservation(); return; }
+              clearTimeout(this.reservationTimer);
+              if (!this.relay) this.listenOnRelay();
+            }
             this.reportHostRoutes();
           } else for (const link of this.links) link.tryDirect();
         });
         direct.on("connection", conn => {
-          if (!this.destroyed && this.hosting) this.emit("connection", conn);
+          if (!this.destroyed && this.hosting && (!this.reserveDirectFirst || this.open)) this.emit("connection", conn);
           else conn.close();
         });
         direct.on("error", error => {
           if (this.destroyed) return;
+          if (this.reserveDirectFirst && !this.open) {
+            this.failReservation(error.type === "unavailable-id" ? error : undefined);
+            return;
+          }
           if (this.hosting && error.type === "unavailable-id") { this.emit("error", error); return; }
           if (error.type === "peer-unavailable") {
             for (const link of this.links) {
@@ -216,6 +234,11 @@ window.PartyPeer = (() => {
       } catch { this.lostDirectory(); }
       if (!this.hosting) this.announce();
     }
+    failReservation(error = {type:"direct-reservation-failed"}) {
+      if (this.destroyed) return;
+      this.destroy();
+      this.emit("error", error);
+    }
     announce() {
       if (this.open || this.destroyed) return;
       this.open = true;
@@ -223,6 +246,7 @@ window.PartyPeer = (() => {
     }
     lostDirectory() {
       if (this.destroyed) return;
+      if (this.reserveDirectFirst && !this.open) { this.failReservation(); return; }
       this.directUnavailable = true;
       for (const link of this.links) link.failDirect();
       if (!this.hosting) return;
@@ -242,17 +266,18 @@ window.PartyPeer = (() => {
     listenOnRelay() {
       if (this.destroyed) return;
       const code = this.id.slice(this.prefix.length);
-      const retry = () => {
+      const retry = (delay = hostRetryMs) => {
         if (this.destroyed) return;
         this.relayReady = false;
         this.reportHostRoutes();
         clearTimeout(this.relayRetry);
-        this.relayRetry = setTimeout(() => this.listenOnRelay(), 4500);
+        this.relayRetry = setTimeout(() => this.listenOnRelay(), delay);
       };
       const token = this.relay?.token;
       const relay = this.relay = RinkRelay.host(code, {
         token,
-        onConnection: conn => this.emit("connection", conn), onClose: retry,
+        onConnection: conn => this.emit("connection", conn),
+        onClose: (reason, status) => retry(status === 410 ? 0 : hostRetryMs),
       });
       relay.ready.then(() => {
         if (this.destroyed) return;
@@ -261,7 +286,10 @@ window.PartyPeer = (() => {
         this.reportHostRoutes();
       }).catch(error => {
         if (this.destroyed) return;
-        if (error.status === 409) this.emit("error", {type:"unavailable-id"});
+        if (error.status === 409) {
+          if (this.reserveDirectFirst) this.failReservation({type:"unavailable-id"});
+          else this.emit("error", {type:"unavailable-id"});
+        }
         else retry();
       });
     }
@@ -275,6 +303,7 @@ window.PartyPeer = (() => {
       if (this.destroyed) return;
       this.destroyed = true;
       this.open = false;
+      clearTimeout(this.reservationTimer);
       clearTimeout(this.relayRetry);
       clearTimeout(this.reconnectTimer);
       for (const link of this.links) link.close();

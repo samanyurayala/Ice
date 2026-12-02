@@ -481,8 +481,8 @@
     <!-- Three.js & PeerJS (WebRTC Multiplayer) -->
     <script src="./vendor/three-0.128.0/three.min.js"></script>
     <script src="./vendor/peerjs-1.5.2/peerjs.min.js"></script>
-    <script src="./room-relay.js?v=party-2"></script>
-    <script src="./party-peer.js?v=party-2"></script>
+    <script src="./room-relay.js?v=party-3"></script>
+    <script src="./party-peer.js?v=party-3"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
     <link rel="stylesheet" href="./aurora.css?v=ice-tag" />
     <link rel="stylesheet" href="./race.css?v=ice-tag" />
@@ -1906,10 +1906,26 @@
         { prefix: "frost-glide-3d-v2-", revision: "16483b0aad809ebe96673247b8cce9ede0b92e7a" },
       ];
 
-      const inviteBuild = "party-2";
+      const inviteBuild = "party-3";
       const hostLeaseKey = "frostGlideHostLease";
       const roomInput = document.getElementById("room-input");
       const joinButton = document.getElementById("join-btn");
+      const hostButton = document.getElementById("host-btn");
+
+      function requestedHostCode() {
+        const code = new URL(location.href).searchParams.get("reopen")?.toUpperCase();
+        return /^[A-Z2-9]{4}$/.test(code || "") ? code : "";
+      }
+
+      function showHostRecovery(code) {
+        returnToMenu(`The host of ${code} is online. Send them this link to reopen the lobby with relay support. `);
+        const url = new URL("https://samanyurayala.github.io/Ice/");
+        url.searchParams.set("reopen", code);
+        const link = document.createElement("a");
+        link.href = url.href;
+        link.textContent = `Host setup for ${code}`;
+        lobbyStatus.append(link);
+      }
 
       function roomCodeFrom(url) {
         const code = new URLSearchParams(url.hash.slice(1)).get("rink")?.toUpperCase();
@@ -1922,6 +1938,8 @@
         if (code) {
           fragment.set("rink", code);
           url.searchParams.set("invite", inviteBuild);
+          url.searchParams.delete("reopen");
+          hostButton.textContent = "Create party";
         } else {
           if (!fragment.has("rink")) return;
           fragment.delete("rink");
@@ -2083,7 +2101,7 @@
         lockMenu(false);
       }
 
-      function openPeer(id, status, timeoutMessage) {
+      function openPeer(id, status, timeoutMessage, options) {
         returnToMenu(status);
         sanitizeName();
         if (typeof PartyPeer !== "function" || typeof RinkRelay === "undefined") {
@@ -2091,7 +2109,7 @@
           return null;
         }
         try {
-          const attempt = new PartyPeer(id, ROOM_PREFIX);
+          const attempt = new PartyPeer(id, ROOM_PREFIX, options);
           peer = attempt;
           lockMenu(true);
           connectionTimer = setTimeout(() => {
@@ -2650,9 +2668,9 @@
         });
       }
 
-      function hostParty(code, mode, retries = 0) {
+      function hostParty(code, mode, retries = 0, reserveDirectFirst = false) {
         const attempt = openPeer(ROOM_PREFIX + code, "Opening your rink…",
-          "Your room code couldn’t be registered. Choose Create party to try again.");
+          "Your room code couldn’t be registered. Try opening the party again.", {reserveDirectFirst});
         if (!attempt) return;
         attempt.on("open", id => {
           if (peer !== attempt || isHost) return;
@@ -2672,6 +2690,14 @@
         attempt.on("error", error => {
           if (peer !== attempt) return;
           if (isHost && (signalingError(error.type) || ["webrtc", "peer-unavailable"].includes(error.type))) return;
+          if (reserveDirectFirst && error.type === "unavailable-id") {
+            returnToMenu(`A host still has ${code} open. Close your old party when everyone is ready, then choose Reopen ${code}.`);
+            return;
+          }
+          if (error.type === "direct-reservation-failed") {
+            returnToMenu(`The room service couldn’t check whether ${code} is free. Try reopening it again.`);
+            return;
+          }
           if (!isHost && error.type === "unavailable-id" && retries > 0) {
             clearTimeout(connectionTimer);
             attempt.destroy();
@@ -2685,9 +2711,10 @@
             : "The room service is unavailable. Check your connection and try hosting again.");
         });
       }
-      document.getElementById("host-btn").addEventListener("click", () => {
+      hostButton.addEventListener("click", () => {
+        const previousCode = requestedHostCode();
         forgetRoom();
-        hostParty(generateRoomCode(), RaceUI.selectedMode());
+        hostParty(previousCode || generateRoomCode(), RaceUI.selectedMode(), 0, Boolean(previousCode));
       });
 
       joinButton.addEventListener("click", event => {
@@ -2712,11 +2739,10 @@
         event.currentTarget.textContent = "Cancel";
         let admitted = false;
         let buildIndex = 0;
-        const directOnlyMessage = `The host for ${code} is online, but its room has no relay. Ask the host to create a party in the current game and share its invite.`;
         attempt.on("error", error => {
           if (peer !== attempt) return;
           if (error.type === "direct-only-room" && !admitted) {
-            returnToMenu(directOnlyMessage);
+            showHostRecovery(code);
             return;
           }
           if (admitted && (signalingError(error.type) || error.type === "unavailable-id")) return;
@@ -2749,9 +2775,12 @@
           clearTimeout(connectionTimer);
           connectionTimer = setTimeout(() => {
             if (peer === attempt && hostConn === connection) {
+              if (!connection.open && connection.hostAnswered && connection.relayMissing) {
+                showHostRecovery(code);
+                return;
+              }
               returnToMenu(connection.open
                 ? "Connected, but the host did not send the lobby. Ask the host to reopen the party."
-                : connection.hostAnswered && connection.relayMissing ? directOnlyMessage
                 : `Couldn’t reach ${code}. Open the invite copied from the host’s lobby to try again.`);
             }
           }, CONNECTION_TIMEOUT);
@@ -4488,6 +4517,11 @@
           performance.getEntriesByType("navigation")[0]?.type === "reload") {
         reopenHostTab(startupCode);
       } else if (startupCode) followRoomAddress();
+      else if (requestedHostCode()) {
+        const code = requestedHostCode();
+        hostButton.textContent = `Reopen ${code}`;
+        lobbyStatus.textContent = `Close your old party when everyone is ready. Choose Reopen ${code} to start a fresh lobby with the same code.`;
+      }
     </script>
   </body>
 </html>
