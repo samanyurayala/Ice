@@ -484,7 +484,7 @@
     <script src="./room-relay.js?v=party-3"></script>
     <script src="./party-peer.js?v=party-3"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=ice-tag" />
+    <link rel="stylesheet" href="./aurora.css?v=soccer-teams" />
     <link rel="stylesheet" href="./race.css?v=ice-tag" />
     <script src="./race-ui.js?v=ice-tag"></script>
     <script src="./arena.js"></script>
@@ -1741,9 +1741,9 @@
       }
 
       function renderWaitingRoomRoster() {
-        assignSoccerTeams();
         const rosterEl = document.getElementById("roster-list");
         const activeKickId = document.activeElement?.dataset?.kickId;
+        const activeTeamId = document.activeElement?.dataset?.teamId;
         const hostControls = isHost && gameState === "LOBBY";
         const modePicker = document.getElementById("party-mode-picker");
         modePicker.disabled = !hostControls;
@@ -1775,9 +1775,17 @@
           identity.append(dot, name);
           row.append(identity);
           if (gameMode === "soccer" && !watching) {
-            const team = document.createElement("span");
+            const team = document.createElement(hostControls ? "select" : "span");
             team.className = `team-badge team-${player.team}`;
-            team.textContent = `Team ${player.team}`;
+            if (hostControls) {
+              team.setAttribute("aria-label", `Team for ${player.name}`);
+              team.dataset.teamId = id;
+              team.add(new Option("Team 1", "1"));
+              team.add(new Option("Team 2", "2"));
+              team.value = String(player.team);
+              team.addEventListener("change", () => setSoccerTeam(id, Number(team.value)));
+              if (id === activeTeamId) restoreFocus = team;
+            } else team.textContent = `Team ${player.team}`;
             row.append(team);
           }
           const readyState = document.createElement("span");
@@ -1812,7 +1820,7 @@
         readyButton.disabled = roomSpectators.has(myId);
         readyButton.setAttribute("aria-pressed", String(ready));
         readyButton.textContent = roomSpectators.has(myId) ? "Waiting for a spot" : ready ? "Mark not ready" : "Ready up";
-        if (activeKickId) restoreFocus.focus();
+        if (activeKickId || activeTeamId) restoreFocus.focus();
       }
 
       const chatInput = document.getElementById("party-chat-input");
@@ -2133,7 +2141,10 @@
         partyCode = code;
         roomInput.value = code;
         setRoomAddress(code);
-        if (isHost) fillOpenSkaterSpots();
+        if (isHost) {
+          fillOpenSkaterSpots();
+          assignMissingSoccerTeams();
+        }
         clearRoundView();
         previewArena(gameMode);
         clearTimeout(connectionTimer);
@@ -2386,12 +2397,26 @@
         }
       }
 
-      function assignSoccerTeams() {
-        let nextTeam = 1;
-        roomPlayers.forEach(player => {
-          player.team = gameMode === "soccer" ? nextTeam : null;
-          if (gameMode === "soccer") nextTeam = nextTeam === 1 ? 2 : 1;
-        });
+      function assignMissingSoccerTeams() {
+        if (gameMode !== "soccer") return;
+        let balance = 0;
+        for (const player of roomPlayers.values()) {
+          if (player.team === 1) balance++;
+          if (player.team === 2) balance--;
+        }
+        for (const player of roomPlayers.values()) {
+          if (player.team === 1 || player.team === 2) continue;
+          player.team = balance <= 0 ? 1 : 2;
+          balance += player.team === 1 ? 1 : -1;
+        }
+      }
+
+      function setSoccerTeam(id, team) {
+        if (!isHost || gameState !== "LOBBY" || gameMode !== "soccer" || (team !== 1 && team !== 2)) return;
+        const player = roomPlayers.get(id);
+        if (!player || player.team === team) return;
+        player.team = team;
+        syncRosterToAll(`${player.name} moved to Team ${team}.`);
       }
 
       function partySnapshot(type, notice) {
@@ -2448,6 +2473,7 @@
       }
 
       function syncRosterToAll(notice, joiningConnection) {
+        assignMissingSoccerTeams();
         renderWaitingRoomRoster();
         document.getElementById("party-status").textContent = notice;
         const snapshot = partySnapshot("ROSTER_UPDATE", notice);
@@ -2964,7 +2990,7 @@
         if (gameMode === "tricks" && !partySupportsFreestyle()) return;
         if (gameMode === "soccer" && !partySupportsSoccer()) return;
         resetPartyReadiness();
-        assignSoccerTeams();
+        assignMissingSoccerTeams();
         roomPlayers.forEach((p) => {
           p.score = 0;
         });

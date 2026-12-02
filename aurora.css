@@ -225,6 +225,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 .roster-identity .color-dot { flex: none; }
 .roster-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .team-badge { flex: none; padding: 2px 6px; border: 1px solid currentColor; border-radius: 2px; font: 700 .7rem/1.2 var(--display); }
+select.team-badge { min-height: 24px; background-color: #142e3a; color-scheme: dark; cursor: pointer; }
+select.team-badge:hover { background-color: #2d4a54; }
+select.team-badge:focus-visible { outline: 3px solid #ffcf84; outline-offset: 2px; }
 .team-badge.team-1, .lb-row.team-1 .lb-name { color: #b5f9e1; }
 .team-badge.team-2, .lb-row.team-2 .lb-name { color: #ffcf84; }
 .roster-role { flex: none; color: var(--ice); font: 700 .8rem/1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
