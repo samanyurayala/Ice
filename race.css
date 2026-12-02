@@ -7,15 +7,16 @@
 .mode-picker legend { margin: 0 0 7px; padding: 0; }
 .mode-options {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border: 1px solid #627982;
   border-radius: 4px;
   background: #0c202d;
 }
-.mode-options label { cursor: pointer; position: relative; grid-column: span 2; }
-.mode-options label:nth-last-child(-n+2) { grid-column: span 3; }
+.mode-options label { cursor: pointer; position: relative; }
+#menu-round-settings { border: 0; border-radius: 2px; background: transparent; cursor: pointer; }
+#menu-round-settings:hover { background: #263f4b; }
 #start-screen:has(input[value="tag"]:checked) #solo-btn { display: none; }
 #start-screen:has(input[value="tag"]:checked) .entry-actions { grid-template-columns: 1fr; }
 .mode-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }

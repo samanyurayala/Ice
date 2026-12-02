@@ -213,6 +213,21 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 .party-mode-options input:disabled + .party-mode-choice { cursor: default; }
 .party-mode-note { margin-top: 9px; color: var(--muted); font-size: .79rem; line-height: 1.35; }
 .party-mode-note:empty { display: none; }
+#round-settings-dialog {
+  width: min(320px, calc(100% - 32px)); margin: auto; padding: 20px;
+  color: var(--snow); background: #122735;
+  border: 1px solid var(--edge); border-top: 2px solid var(--ice); border-radius: 3px;
+}
+#round-settings-dialog::backdrop { background: #07131cbd; }
+#round-settings-form { display: grid; gap: 17px; text-align: left; }
+#round-settings-title { margin: 4px 0 0; font: italic 800 2rem/1 var(--display); text-transform: uppercase; }
+.round-setting-field { display: grid; gap: 5px; }
+.round-setting-field label { font: 600 .91rem/1.25 var(--interface); }
+#round-settings-value { width: 100%; font: 600 1.2rem/1.2 var(--digits); color-scheme: dark; }
+#round-settings-range { color: var(--muted); font: 600 .78rem/1.25 var(--interface); }
+.round-settings-actions { display: flex; gap: 8px; }
+.round-settings-actions button { flex: 1; }
+#party-round-settings:hover { border-color: var(--ice); }
 .roster-list {
   --seat-height: 34px;
   background: none; border: 0; border-radius: 0; padding: 0; gap: 0; list-style: none;

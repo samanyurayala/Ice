@@ -1,6 +1,6 @@
 /* global THREE */
 window.IceTag = (() => {
-  const duration = 90;
+  const duration = 120;
   const grace = 2;
   const reach = 1.65;
   const height = 1.75;
@@ -92,7 +92,8 @@ window.IceTag = (() => {
   }
 
   class Round {
-    constructor(ids = []) {
+    constructor(ids = [], seconds = duration) {
+      this.duration = seconds;
       this.times = new Map(ids.map(id => [id, 0]));
       this.itId = ids[Math.floor(Math.random() * ids.length)] ?? null;
       this.turn = 0;
@@ -105,7 +106,7 @@ window.IceTag = (() => {
     }
 
     clock(now = performance.now()) {
-      return this.done ? this.elapsed : Math.min(duration, this.elapsed + (now - this.anchor) / 1000);
+      return this.done ? this.elapsed : Math.min(this.duration, this.elapsed + (now - this.anchor) / 1000);
     }
 
     timeIt(id, elapsed) {
@@ -115,12 +116,14 @@ window.IceTag = (() => {
     snapshot(now = performance.now()) {
       const elapsed = this.clock(now);
       return {
-        elapsed, remaining: duration - elapsed, itId: this.itId, turn:this.turn, graceUntil: this.graceUntil, done: this.done,
+        elapsed, remaining: this.duration - elapsed, itId: this.itId, turn:this.turn, graceUntil: this.graceUntil, done: this.done,
         times: Array.from(this.times.keys(), id => [id, this.timeIt(id, elapsed)]),
       };
     }
 
     apply(snapshot, now = performance.now()) {
+      const seconds = Math.round(snapshot.elapsed + snapshot.remaining);
+      if (seconds >= 30 && seconds <= 300) this.duration = seconds;
       this.elapsed = snapshot.elapsed;
       this.anchor = now;
       this.itId = snapshot.itId;
@@ -149,7 +152,7 @@ window.IceTag = (() => {
         this.turn++;
         this.graceUntil = this.elapsed + grace;
       }
-      this.done = this.times.size < 2 || this.elapsed >= duration;
+      this.done = this.times.size < 2 || this.elapsed >= this.duration;
       return true;
     }
 
@@ -171,7 +174,7 @@ window.IceTag = (() => {
 
     claimTouch(chaserId, targetId, turn, point, now = performance.now()) {
       const elapsed = this.clock(now);
-      if (this.done || elapsed >= duration || elapsed < this.graceUntil || chaserId !== this.itId ||
+      if (this.done || elapsed >= this.duration || elapsed < this.graceUntil || chaserId !== this.itId ||
           chaserId === targetId || !this.times.has(chaserId) || !this.times.has(targetId) ||
           !Number.isSafeInteger(turn) || turn !== this.turn ||
           !point || !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) return false;
@@ -190,7 +193,7 @@ window.IceTag = (() => {
     tick(positions, now = performance.now()) {
       if (this.done) return false;
       const elapsed = this.clock(now);
-      if (elapsed >= duration) {
+      if (elapsed >= this.duration) {
         this.settle(now);
         this.done = true;
         return true;

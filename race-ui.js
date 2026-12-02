@@ -6,11 +6,11 @@ window.RaceUI = (() => {
   let courseMap;
 
   const modes = {
-    crystal: {name: "Crystal Rush", description: "One minute to collect crystals and land tricks. Highest score wins."},
-    tricks: {name: "Freestyle", description: "Two minutes to score with three-turns, shoot-the-duck and midair combos."},
-    race: {name: "Track Race", description: "Three laps of Switchback Circuit. First across the line wins."},
-    soccer: {name: "Ice Soccer", description: "Score in 90 seconds. Practice solo or play a team match with your party."},
-    tag: {name: "Ice Tag", description: "Chase for 90 seconds. If you’re It, bump another skater to tag them. Least time as It wins."},
+    crystal: {name: "Crystal Rush", description: "Collect crystals and land tricks. Highest score wins."},
+    tricks: {name: "Freestyle", description: "Score with three-turns, shoot-the-duck and midair combos."},
+    race: {name: "Track Race", description: "Race around Switchback Circuit. First across the finish line wins."},
+    soccer: {name: "Ice Soccer", description: "Practice solo or play a team match with your party."},
+    tag: {name: "Ice Tag", description: "If you’re It, bump another skater to tag them. Least time as It wins."},
   };
 
   function isGameMode(mode) {

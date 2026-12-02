@@ -484,16 +484,16 @@
     <script src="./room-relay.js?v=party-3"></script>
     <script src="./party-peer.js?v=party-3"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=soccer-teams" />
-    <link rel="stylesheet" href="./race.css?v=ice-tag" />
-    <script src="./race-ui.js?v=ice-tag"></script>
+    <link rel="stylesheet" href="./aurora.css?v=round-settings" />
+    <link rel="stylesheet" href="./race.css?v=round-settings" />
+    <script src="./race-ui.js?v=round-settings"></script>
     <script src="./arena.js"></script>
     <script src="./tag-arena.js?v=wide-ring"></script>
     <script src="./race-art.js"></script>
-    <script src="./race.js?v=race-obstacles"></script>
+    <script src="./race.js?v=round-settings"></script>
     <script src="./rock-contact.js"></script>
     <script src="./soccer.js?v=dribble"></script>
-    <script src="./tag.js?v=tag-contact-2"></script>
+    <script src="./tag.js?v=round-settings"></script>
   </head>
   <body>
     <div id="game-container">
@@ -523,7 +523,7 @@
         <div class="crystal-clock-column">
           <div class="hud-box">
             <div class="hud-label">Seconds left</div>
-            <div class="hud-value" id="time-display">60</div>
+            <div class="hud-value" id="time-display">90</div>
             <div id="rush-label" role="status" hidden></div>
           </div>
           <button type="button" id="crystal-leave" class="btn btn-secondary" hidden>Leave party</button>
@@ -594,13 +594,32 @@
         </div>
       </section>
 
+      <dialog id="round-settings-dialog" aria-labelledby="round-settings-title" aria-describedby="round-settings-mode">
+        <form id="round-settings-form" method="dialog">
+          <header>
+            <p id="round-settings-mode" class="hud-label">Crystal rush</p>
+            <h2 id="round-settings-title">Round settings</h2>
+          </header>
+          <div class="round-setting-field">
+            <label for="round-settings-value" id="round-settings-label">Round length (seconds)</label>
+            <input class="text-input" id="round-settings-value" type="number" inputmode="numeric"
+                   step="1" min="30" max="300" value="90" required aria-describedby="round-settings-range" />
+            <small id="round-settings-range">30–300 seconds</small>
+          </div>
+          <div class="round-settings-actions">
+            <button class="btn btn-secondary" id="round-settings-close" type="button">Back</button>
+            <button class="btn" id="round-settings-save" type="submit">Save</button>
+          </div>
+        </form>
+      </dialog>
+
       <!-- Main Title & Entry Screen -->
       <div id="start-screen" class="overlay-screen">
         <header class="entry-heading">
           <div class="location"><svg viewBox="0 0 36 27" aria-hidden="true"><path d="m1 23 10-16 7 11 8-16 9 21H1zM8 12l3 2 3-2m9-4 3 3 2-2"/></svg>Aurora Basin Skate Club</div>
           <h1>Frost Glide</h1>
           <p class="subtitle">
-            One minute on the ice. Grab crystals and land spins to score.
+            Collect crystals and land tricks. Highest score wins.
           </p>
         </header>
 
@@ -632,6 +651,10 @@
                 <input type="radio" name="game-mode" value="tag" />
                 <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="5" r="2"/><path d="m5 11 5-1 3-3 3 4 5-1M13 9l-3 5 5 2-2 5m-3-7-4 5H2"/></svg>Ice tag</span>
               </label>
+              <button type="button" id="menu-round-settings" aria-label="Round settings"
+                      aria-haspopup="dialog" aria-controls="round-settings-dialog">
+                <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m6 2 2-2m-8 4v4l3 2"/></svg>Settings</span>
+              </button>
             </div>
           </fieldset>
           <div class="entry-actions">
@@ -678,7 +701,7 @@
                     <input type="radio" name="party-mode" value="crystal" aria-labelledby="party-crystal-name" aria-describedby="party-crystal-format" checked />
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 9-7 11-7-11zM5 11h14m-7-9-2 9 2 11 2-11z"/></svg>
-                      <span><strong id="party-crystal-name">Crystal rush</strong><small id="party-crystal-format">60 seconds</small></span>
+                      <span><strong id="party-crystal-name">Crystal rush</strong><small id="party-crystal-format">90 seconds</small></span>
                     </span>
                   </label>
                   <label>
@@ -699,16 +722,21 @@
                     <input type="radio" name="party-mode" value="soccer" aria-labelledby="party-soccer-name" aria-describedby="party-soccer-format" />
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 3 2v4l-3 2-3-2V9zm0-2v2m8 5-5-1m-6 0-5 1m10 2 2 4m-8-4-2 4"/></svg>
-                      <span><strong id="party-soccer-name">Ice soccer</strong><small id="party-soccer-format">90 seconds</small></span>
+                      <span><strong id="party-soccer-name">Ice soccer</strong><small id="party-soccer-format">2 minutes</small></span>
                     </span>
                   </label>
                   <label>
                     <input type="radio" name="party-mode" value="tag" aria-labelledby="party-tag-name" aria-describedby="party-tag-format" />
                     <span class="party-mode-choice">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="5" r="2"/><path d="m5 11 5-1 3-3 3 4 5-1M13 9l-3 5 5 2-2 5m-3-7-4 5H2"/></svg>
-                      <span><strong id="party-tag-name">Ice tag</strong><small id="party-tag-format">90 seconds</small></span>
+                      <span><strong id="party-tag-name">Ice tag</strong><small id="party-tag-format">2 minutes</small></span>
                     </span>
                   </label>
+                  <button type="button" class="party-mode-choice" id="party-round-settings" aria-label="Round settings"
+                          aria-haspopup="dialog" aria-controls="round-settings-dialog">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m6 2 2-2m-8 4v4l3 2"/></svg>
+                    <span><strong>Settings</strong><small>Time &amp; laps</small></span>
+                  </button>
                 </div>
               </fieldset>
               <p id="waiting-subtitle" class="party-mode-note"></p>
@@ -759,7 +787,7 @@
       <div id="gameover-screen" class="overlay-screen hidden">
         <h1 id="gameover-title">Time’s up</h1>
         <p class="subtitle" id="gameover-subtitle">
-          Your minute on the ice is up.
+          Time’s up.
         </p>
         <div class="final-leaderboard" id="final-leaderboard"></div>
         <div class="results-actions">
@@ -1313,6 +1341,34 @@
       let gameMode = "crystal";
       let isMultiplayer = false;
       let isHost = false;
+      const defaultRoundSettings = {crystal:90, tricks:120, race:3, soccer:120, tag:120};
+      const legacyRoundSettings = {...defaultRoundSettings, crystal:60, soccer:90, tag:90};
+      const menuRoundSettings = {...defaultRoundSettings};
+      let partyRoundSettings = {...defaultRoundSettings};
+
+      function validRoundValue(mode, value) {
+        return Number.isInteger(value) && (mode === "race" ? value >= 1 && value <= 5 : value >= 30 && value <= 300);
+      }
+
+      function readRoundSettings(values, defaults = defaultRoundSettings) {
+        const settings = {...defaults};
+        for (const mode of Object.keys(settings)) {
+          if (validRoundValue(mode, values?.[mode])) settings[mode] = values[mode];
+        }
+        return settings;
+      }
+
+      function roundSeconds(mode = gameMode) {
+        return (isMultiplayer ? partyRoundSettings : menuRoundSettings)[mode];
+      }
+
+      function raceLaps() {
+        return (isMultiplayer ? partyRoundSettings : menuRoundSettings).race;
+      }
+
+      function formatRoundValue(mode, value) {
+        return mode === "race" ? `${value} ${value === 1 ? "lap" : "laps"}` : `${value} seconds`;
+      }
       let myId = "local";
       let myName =
         localStorage.getItem("frostGlideName") ||
@@ -1335,7 +1391,7 @@
       let soccerSendTimer = 0;
       let score = 0;
       let soccerTeamScores = {1:0, 2:0};
-      let timeLeft = 60;
+      let timeLeft = 0;
       let roundDeadline = 0;
       let roundObstacleData = [];
       let finaleStarted = false;
@@ -1622,7 +1678,8 @@
         if (gameMode === "race") {
           const elapsedMs = raceClockMs();
           const following = isSpectatingRound() ? remoteSkaters.get(watchedId) : null;
-          RaceUI.update({entries:raceStandings(), myId:following ? watchedId : myId, route:raceCourse.route, localSkater:following || skater, remotes:remoteSkaters, elapsedMs:Math.max(0,elapsedMs),
+          RaceUI.update({entries:raceStandings(), myId:following ? watchedId : myId, route:raceCourse.route,
+            localSkater:following || skater, remotes:remoteSkaters, elapsedMs:Math.max(0,elapsedMs), totalLaps:raceCourse.totalLaps,
             countdown:Math.max(0,Math.ceil(-elapsedMs/1000))});
           return;
         }
@@ -1746,8 +1803,12 @@
         const activeTeamId = document.activeElement?.dataset?.teamId;
         const hostControls = isHost && gameState === "LOBBY";
         const modePicker = document.getElementById("party-mode-picker");
-        modePicker.disabled = !hostControls;
-        modePicker.querySelectorAll("input").forEach(input => { input.checked = input.value === gameMode; });
+        for (const input of modePicker.querySelectorAll('input[name="party-mode"]')) {
+          input.disabled = !hostControls;
+          input.checked = input.value === gameMode;
+          document.getElementById(`party-${input.value}-format`).textContent = formatRoundValue(input.value, partyRoundSettings[input.value]);
+        }
+        if (settingsDialog.open && !isHost) renderRoundEditor(gameMode, partyRoundSettings, true);
         RaceUI.showLobby(gameMode);
         document.getElementById("player-count-label").textContent = `Skaters · ${roomPlayers.size} of ${MAX_PLAYERS}`;
         const start = document.getElementById("host-start-match-btn");
@@ -1882,6 +1943,48 @@
       document.getElementById("party-mode-picker").addEventListener("change", event => {
         if (event.target.name === "party-mode") setPartyMode(event.target.value);
       });
+      const settingsDialog = document.getElementById("round-settings-dialog");
+      const settingsValue = document.getElementById("round-settings-value");
+      const saveSettingsButton = document.getElementById("round-settings-save");
+      function renderRoundEditor(mode, settings, readOnly) {
+        const racing = mode === "race";
+        document.getElementById("round-settings-mode").textContent = RaceUI.modeName(mode);
+        document.getElementById("round-settings-label").textContent = racing ? "Race laps" : "Round length (seconds)";
+        document.getElementById("round-settings-range").textContent = racing ? "1–5 laps" : "30–300 seconds";
+        settingsValue.min = racing ? 1 : 30;
+        settingsValue.max = racing ? 5 : 300;
+        settingsValue.value = settings[mode];
+        settingsValue.readOnly = readOnly;
+        saveSettingsButton.hidden = readOnly;
+      }
+      function openRoundEditor() {
+        const inLobby = gameState === "LOBBY";
+        if (!inLobby && (gameState !== "MENU" || peer)) return;
+        renderRoundEditor(inLobby ? gameMode : RaceUI.selectedMode(),
+          inLobby ? partyRoundSettings : menuRoundSettings, inLobby && !isHost);
+        settingsDialog.showModal();
+        if (!settingsValue.readOnly) settingsValue.select();
+      }
+      document.getElementById("menu-round-settings").addEventListener("click", openRoundEditor);
+      document.getElementById("party-round-settings").addEventListener("click", openRoundEditor);
+      document.getElementById("round-settings-close").addEventListener("click", () => settingsDialog.close());
+      document.getElementById("round-settings-form").addEventListener("submit", event => {
+        event.preventDefault();
+        const inLobby = gameState === "LOBBY";
+        if (!settingsDialog.open || (inLobby ? !isHost : gameState !== "MENU" || peer)) return;
+        const mode = inLobby ? gameMode : RaceUI.selectedMode();
+        const value = settingsValue.valueAsNumber;
+        if (!validRoundValue(mode, value)) { settingsValue.reportValidity(); return; }
+        settingsDialog.close();
+        const settings = inLobby ? partyRoundSettings : menuRoundSettings;
+        if (settings[mode] === value) return;
+        settings[mode] = value;
+        if (inLobby) {
+          history.replaceState({...history.state, hostedSettings:settings}, "", location.href);
+          resetPartyReadiness();
+          syncRosterToAll(`${RaceUI.modeName(mode)} set to ${formatRoundValue(mode, value)}. Ready up again.`);
+        }
+      });
       document.getElementById("party-leave").addEventListener("click", leaveRink);
       document.getElementById("crystal-leave").addEventListener("click", leaveRink);
 
@@ -1963,6 +2066,7 @@
           const state = {...history.state};
           delete state.hostedRink;
           delete state.hostedMode;
+          delete state.hostedSettings;
           history.replaceState(state, "", location.href);
         }
       }
@@ -2048,7 +2152,7 @@
       }
 
       function lockMenu(locked) {
-        for (const id of ["solo-btn", "host-btn", "join-btn"]) {
+        for (const id of ["solo-btn", "host-btn", "join-btn", "menu-round-settings"]) {
           document.getElementById(id).disabled = locked;
         }
         if (!locked) document.getElementById("join-btn").textContent = "Join party";
@@ -2075,6 +2179,7 @@
       }
 
       function returnToMenu(message, finishSending = false) {
+        if (settingsDialog.open) settingsDialog.close();
         hidePauseMenu();
         interruptGroundTricks();
         clearTimeout(connectionTimer);
@@ -2243,7 +2348,7 @@
         const id = tagRound.itId;
         const pos = id === myId ? skater.pos : remoteSkaters.get(id)?.pos;
         drawTagTrail(id, pos, now);
-        timeLeft = Math.max(0, IceTag.duration - tagRound.clock(now));
+        timeLeft = Math.max(0, tagRound.duration - tagRound.clock(now));
         const seconds = String(Math.ceil(timeLeft));
         if (timeEl.textContent !== seconds) timeEl.textContent = seconds;
       }
@@ -2292,6 +2397,7 @@
       let alignGuestClock = false;
 
       function resetRaceTiming(roster) {
+        raceCourse.totalLaps = raceLaps();
         raceStartAt = performance.now() + 3000;
         lastRaceBroadcast = -Infinity;
         alignGuestClock = isMultiplayer && !isHost;
@@ -2420,7 +2526,7 @@
       }
 
       function partySnapshot(type, notice) {
-        return { type, mode: gameMode, readyRevision, roundId, players: [...roomPlayers.values()],
+        return { type, mode: gameMode, roundSettings:{...partyRoundSettings}, readyRevision, roundId, players: [...roomPlayers.values()],
           spectators: [...roomSpectators.values()], notice };
       }
 
@@ -2666,6 +2772,7 @@
               supportsSoccer: data.supportsSoccer === true, supportsTag: data.supportsTag === true,
               supportsTagTerrain: data.supportsWideTag === true || data.supportsTagTerrain === true,
               supportsWideTag: data.supportsWideTag === true,
+              supportsRoundSettings: data.supportsRoundSettings === true,
             });
             if (gameState !== "LOBBY") {
               connection.send(spectatorJoinSnapshot());
@@ -2735,7 +2842,7 @@
         });
       }
 
-      function hostParty(code, mode, retries = 0, reserveDirectFirst = false) {
+      function hostParty(code, mode, retries = 0, reserveDirectFirst = false, settings = menuRoundSettings) {
         const attempt = openPeer(ROOM_PREFIX + code, "Opening your rink…",
           "Your room code couldn’t be registered. Try opening the party again.", {reserveDirectFirst});
         if (!attempt) return;
@@ -2743,11 +2850,12 @@
           if (peer !== attempt || isHost) return;
           isHost = true;
           isMultiplayer = true;
+          partyRoundSettings = {...settings};
           gameMode = mode;
           myId = id;
           roomPlayers.set(id, {id, name:myName, colorIndex:0, isHost:true, score:0, ready:false});
           showWaitingRoom(code);
-          history.replaceState({...history.state, hostedRink:code, hostedMode:mode}, "", location.href);
+          history.replaceState({...history.state, hostedRink:code, hostedMode:mode, hostedSettings:partyRoundSettings}, "", location.href);
           try { sessionStorage.setItem(hostLeaseKey, JSON.stringify({code, token:attempt.relay.token})); } catch {}
         });
         attempt.on("connection", connection => {
@@ -2769,7 +2877,7 @@
             clearTimeout(connectionTimer);
             attempt.destroy();
             connectionTimer = setTimeout(() => {
-              if (peer === attempt) hostParty(code, mode, retries - 1);
+              if (peer === attempt) hostParty(code, mode, retries - 1, reserveDirectFirst, settings);
             }, 800);
             return;
           }
@@ -2869,7 +2977,7 @@
               }
             }, LOBBY_REPLY_TIMEOUT);
             connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true,
-              supportsSoccer:true, supportsTag:true, supportsWideTag:true, supportsSpectating:true });
+              supportsSoccer:true, supportsTag:true, supportsWideTag:true, supportsSpectating:true, supportsRoundSettings:true });
           });
           connection.on("close", () => {
             if (peer === attempt && hostConn === connection) returnToMenu(admitted
@@ -2902,6 +3010,7 @@
               roundId = data.roundId;
               const oldMode = gameMode;
               gameMode = RaceUI.isGameMode(data.mode) ? data.mode : "crystal";
+              partyRoundSettings = readRoundSettings(data.roundSettings, data.roundSettings ? defaultRoundSettings : legacyRoundSettings);
               roomPlayers.clear();
               data.players.forEach(p => roomPlayers.set(p.id,p));
               roomSpectators.clear();
@@ -2989,6 +3098,13 @@
         }
         if (gameMode === "tricks" && !partySupportsFreestyle()) return;
         if (gameMode === "soccer" && !partySupportsSoccer()) return;
+        if (partyRoundSettings[gameMode] !== legacyRoundSettings[gameMode]) {
+          const olderSkater = [...roomPlayers.values()].find(player => !player.isHost && !player.supportsRoundSettings);
+          if (olderSkater) {
+            syncRosterToAll(`${olderSkater.name} needs to refresh and rejoin to play ${formatRoundValue(gameMode, partyRoundSettings[gameMode])}.`);
+            return;
+          }
+        }
         resetPartyReadiness();
         assignMissingSoccerTeams();
         roomPlayers.forEach((p) => {
@@ -3004,6 +3120,7 @@
         broadcastFromHost({
           type: "INIT_MATCH",
           mode: gameMode,
+          roundSettings:{...partyRoundSettings},
           readyRevision,
           roundId,
           ...layout,
@@ -3677,7 +3794,8 @@
         cancelAnimationFrame(frameRequest);
         const racing = gameMode === "race";
         RaceUI.setMode(gameMode);
-        tagRound = gameMode === "tag" ? new IceTag.Round(isHost ? Array.from(roomPlayers.keys()) : []) : null;
+        timeLeft = racing ? 0 : roundSeconds();
+        tagRound = gameMode === "tag" ? new IceTag.Round(isHost ? Array.from(roomPlayers.keys()) : [], timeLeft) : null;
         if (tagRound && !drawTagTrail) drawTagTrail = IceTag.makeTrail(scene);
         lastTagBroadcast = -Infinity;
         lastTouchFrame = lastTouchSent = -Infinity;
@@ -3701,7 +3819,6 @@
           resetRaceTiming(roster);
         }
         score = 0;
-        timeLeft = gameMode === "tag" ? IceTag.duration : gameMode === "tricks" ? 120 : gameMode === "soccer" ? 90 : 60;
         timeEl.textContent = timeLeft;
         roundDeadline = performance.now() + timeLeft * 1000;
         finaleStarted = false;
@@ -3790,6 +3907,7 @@
       }
 
       function startMultiplayerMatch(obstacleData, crystalData, reds) {
+        if (settingsDialog.open) settingsDialog.close();
         isMultiplayer = true;
         rebuildLocalRig(myColorIndex);
         localRig.group.visible = localRig.shadow.visible = !roomSpectators.has(myId);
@@ -4609,7 +4727,7 @@
         }
         if (peer || gameState !== "MENU" || roomCodeFrom(location) !== code) return;
         const mode = history.state?.hostedMode;
-        hostParty(code, RaceUI.isGameMode(mode) ? mode : RaceUI.selectedMode(), 3);
+        hostParty(code, RaceUI.isGameMode(mode) ? mode : RaceUI.selectedMode(), 3, false, readRoundSettings(history.state?.hostedSettings));
       }
       const startupCode = roomCodeFrom(location);
       if (startupCode && history.state?.hostedRink === startupCode &&

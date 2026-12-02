@@ -1,7 +1,6 @@
 /* global buildRaceArt */
 function createRaceCourse(scene) {
   const halfWidth = 6.8;
-  const totalLaps = 3;
   // Each row gives the two control points and endpoint of a cubic, in rink coordinates.
   const grid = [44, 0];
   const curves = [
@@ -152,7 +151,7 @@ function createRaceCourse(scene) {
       runner.valid=true;
       runner.distance=b.s;
     }
-    runner.finished=runner.laps>=totalLaps;
+    runner.finished=runner.laps>=course.totalLaps;
     runner.progress=runner.finished?0:Math.max(0,Math.min(1,runner.distance/length));
   }
 
@@ -161,5 +160,6 @@ function createRaceCourse(scene) {
     if (visible && !art) art=buildRaceArt(scene,route);
     if (art) art.visible=visible;
   }
-  return {route, generateObstacles, spawn, constrain, createRunner, advance, totalLaps, show};
+  const course = {route, generateObstacles, spawn, constrain, createRunner, advance, totalLaps:3, show};
+  return course;
 }
