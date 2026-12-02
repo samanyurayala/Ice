@@ -488,7 +488,7 @@
     <link rel="stylesheet" href="./race.css?v=ice-tag" />
     <script src="./race-ui.js?v=ice-tag"></script>
     <script src="./arena.js"></script>
-    <script src="./tag-arena.js"></script>
+    <script src="./tag-arena.js?v=split-deck"></script>
     <script src="./race-art.js"></script>
     <script src="./race.js?v=race-obstacles"></script>
     <script src="./rock-contact.js"></script>
@@ -558,7 +558,7 @@
         <span class="tag-controls">
           <span class="key">W</span> Push off &nbsp;|&nbsp;
           <span class="key">A</span><span class="key">D</span> Steer &nbsp;|&nbsp;
-          Hit a snowbank at speed to reach the upper rink
+          Hit snowbanks at speed to reach the upper rink or jump the gap
         </span>
         <span class="crystal-controls">
         <span class="key">W</span>/<span class="key">↑</span> Push off
@@ -1034,7 +1034,8 @@
       let raceCourse;
       let soccerGame;
       let tagArena;
-      function showTagArena(active) {
+      function showTagArena(active, bridges = true) {
+        if (active) TagArena.useLayout(bridges);
         if (active && !tagArena) tagArena = TagArena.build(scene);
         if (tagArena) {
           tagArena.group.visible = active;
@@ -2637,6 +2638,7 @@
               id, name, colorIndex, isHost: false, score: 0, ready: false,
               supportsFreestyle, supportsRockSizes: data.supportsRockSizes === true,
               supportsSoccer: data.supportsSoccer === true, supportsTag: data.supportsTag === true,
+              supportsTagTerrain: data.supportsTagTerrain === true,
             });
             if (gameState !== "LOBBY") {
               connection.send(spectatorJoinSnapshot());
@@ -2840,7 +2842,7 @@
               }
             }, LOBBY_REPLY_TIMEOUT);
             connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true,
-              supportsSoccer:true, supportsTag:true, supportsSpectating:true });
+              supportsSoccer:true, supportsTag:true, supportsTagTerrain:true, supportsSpectating:true });
           });
           connection.on("close", () => {
             if (peer === attempt && hostConn === connection) returnToMenu(admitted
@@ -2968,7 +2970,8 @@
         roundId++;
         const playerList = Array.from(roomPlayers.values());
         const useRockSizes = playerList.every(player => player.isHost || player.supportsRockSizes);
-        const layout = generateRoundLayout(playerList.length, useRockSizes);
+        const useTagTerrain = [...playerList, ...roomSpectators.values()].every(player => player.isHost || player.supportsTagTerrain);
+        const layout = generateRoundLayout(playerList.length, useRockSizes, useTagTerrain);
         broadcastFromHost({
           type: "INIT_MATCH",
           mode: gameMode,
@@ -3202,25 +3205,40 @@
         }
       }
 
-      function spaceRinkRocks(obstacles) {
+      function spaceRinkRocks(obstacles, siteAllowed) {
         const occupied = obstacles.filter(o => o.isSnowbank)
           .map(o => ({x: o.x, z: o.z, reservedRadius: SNOWBANK_RADIUS}));
+        const placed = [];
         for (const rock of obstacles) {
-          if (rock.isSnowbank) continue;
-          const radius = rock.rockRadius ?? STANDARD_ROCK_RADIUS;
+          if (rock.isSnowbank) { placed.push(rock); continue; }
+          const radius = rock.kind === "log" ? TagArena.logRadius : rock.rockRadius ?? STANDARD_ROCK_RADIUS;
           for (const {x, z} of candidateRockPositions(rock)) {
+            if (siteAllowed && !siteAllowed(x, z, radius)) continue;
             if (occupied.every(o => Math.hypot(x - o.x, z - o.z) >= radius + o.reservedRadius)) {
               rock.x = x;
               rock.z = z;
+              occupied.push({x, z, reservedRadius: radius + ROCK_EDGE_GAP});
+              placed.push(rock);
               break;
             }
           }
-          occupied.push({x: rock.x, z: rock.z, reservedRadius: radius + ROCK_EDGE_GAP});
         }
+        return placed;
       }
 
-      function generateRoundLayout(playerCount, useRockSizes = true) {
-        if (gameMode === "tag") return {obstacles: TagArena.launchBanks(), crystals: [], finaleCrystals: []};
+      function generateRoundLayout(playerCount, useRockSizes = true, useTagTerrain = true) {
+        if (gameMode === "tag") {
+          const rocks = generateObstacleData(0, useTagTerrain ? 6 : 9);
+          if (useRockSizes) assignRockSizes(rocks);
+          for (const rock of rocks) {
+            if (useTagTerrain) rock.kind = "lowRock";
+            else if (rock.rockRadius > STANDARD_ROCK_RADIUS) rock.rockRadius = STANDARD_ROCK_RADIUS;
+          }
+          const logs = useTagTerrain ? generateObstacleData(0, 3).map(log => ({...log, kind:"log"})) : [];
+          const obstacles = spaceRinkRocks([...TagArena.launchBanks(useTagTerrain), ...rocks, ...logs],
+            (x, z, radius) => TagArena.clearOfLaunchLanes(x, z, radius, useTagTerrain));
+          return {obstacles, crystals: [], finaleCrystals: []};
+        }
         let obstacles;
         if (gameMode === "race") {
           showCourse(true);
@@ -3234,7 +3252,7 @@
           obstacles[0].isSnowbank = true;
         }
         if (useRockSizes) assignRockSizes(obstacles);
-        if (gameMode !== "race" && gameMode !== "soccer") spaceRinkRocks(obstacles);
+        if (gameMode !== "race" && gameMode !== "soccer") obstacles = spaceRinkRocks(obstacles);
         if (gameMode !== "crystal") return {obstacles, crystals: [], finaleCrystals: []};
         const crystalCount = Math.min(18, 9 + playerCount * 2);
         return {
@@ -3267,7 +3285,10 @@
               roughness: 0.85,
             });
             mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(item.x, 0, item.z);
+            mesh.position.set(item.x, item.y ?? 0, item.z);
+          } else if (item.kind === "log") {
+            radius = TagArena.logRadius;
+            mesh = TagArena.buildLog(item);
           } else {
             radius = ROCK_RADII.includes(item.rockRadius) ? item.rockRadius : STANDARD_ROCK_RADIUS;
             const geo = new THREE.DodecahedronGeometry(radius, 0);
@@ -3278,7 +3299,12 @@
             });
             mesh = new THREE.Mesh(geo, mat);
             mesh.position.set(item.x, radius * 0.65, item.z);
-            mesh.rotation.set(item.rot, item.rot, 0);
+            if (item.kind === "lowRock") {
+              // Keep the entire boulder below the underside of the upper rink.
+              mesh.scale.y = Math.min(1, 3.1 / (radius * 1.65));
+              mesh.position.y *= mesh.scale.y;
+              mesh.rotation.y = item.rot;
+            } else mesh.rotation.set(item.rot, item.rot, 0);
           }
 
           mesh.castShadow = true;
@@ -3286,6 +3312,7 @@
           scene.add(mesh);
           obstacles.push({
             mesh, radius, isSnowbank: item.isSnowbank,
+            launchX: item.dx, launchZ: item.dz,
             rockCollider: item.isSnowbank ? null : RockContact.fromMesh(mesh),
           });
         }
@@ -3634,7 +3661,7 @@
         document.getElementById("race-leave").textContent = isMultiplayer ? exitLabel : "Leave race";
         showCourse(racing);
         showSoccer(gameMode === "soccer");
-        showTagArena(gameMode === "tag");
+        showTagArena(gameMode === "tag", obstacleData.some(o => o.isSnowbank && o.y === TagArena.height));
         soccerGame?.reset();
         soccerTeamScores = {1:0, 2:0};
         collisionPenaltyTimes.clear();
@@ -4325,7 +4352,9 @@
             skater.pos.z - obs.mesh.position.z,
           );
           if (obs.isSnowbank) {
-            if (dist >= obs.radius + 0.7 || skater.isAirborne || skater.pos.y > 1.1) continue;
+            if (dist >= obs.radius + 0.7 || skater.isAirborne || Math.abs(skater.pos.y - obs.mesh.position.y) > 1.1) continue;
+            // A skater landing on the opposite ramp can ride out across the platform.
+            if (obs.mesh.position.y > 0 && skater.vel.x * obs.launchX + skater.vel.z * obs.launchZ <= 0) continue;
             if (skater.fall === 0 && currentSpeed > 10) {
               startJump("snowbank");
               if (!racing && !tagging) trickFeedEl.textContent = "Tap E at the peak for a split jump.";
