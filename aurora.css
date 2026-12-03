@@ -190,7 +190,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
   font: 600 clamp(1.8rem, 3vw, 2.65rem)/1.1 var(--digits); letter-spacing: .12em;
 }
 .party-teamsheet {
-  display: grid; grid-template-columns: .94fr 1.17fr 1.17fr; grid-template-rows: minmax(0, 1fr);
+  display: grid; grid-template-columns: .94fr 1.32fr 1.02fr; grid-template-rows: minmax(0, 1fr);
   min-height: 0; height: clamp(250px, 41dvh, 390px); gap: clamp(10px, 1.8vw, 20px); padding: clamp(10px, 2dvh, 20px);
 }
 .party-teamsheet > * { min-width: 0; min-height: 0; }
@@ -229,7 +229,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 .round-settings-actions button { flex: 1; }
 #party-round-settings:hover { border-color: var(--ice); }
 .roster-list {
-  --seat-height: 34px;
+  --seat-height: 40px;
   background: none; border: 0; border-radius: 0; padding: 0; gap: 0; list-style: none;
   flex: 1 1 0; min-height: 0; max-height: none; overflow: clip;
 }
@@ -238,14 +238,17 @@ button:focus-visible, input:focus-visible { outline: 3px solid #ffcf84; outline-
 .roster-item + .roster-item { border-top: 1px solid #829da22f; }
 .roster-identity { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .roster-identity .color-dot { flex: none; }
-.roster-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.roster-member { display: grid; min-width: 0; }
+.roster-name, .roster-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.roster-detail { color: var(--muted); font: 600 .72rem/1.2 var(--interface); }
+.roster-detail .ready-state { font: inherit; }
 .team-badge { flex: none; padding: 2px 6px; border: 1px solid currentColor; border-radius: 2px; font: 700 .7rem/1.2 var(--display); }
 select.team-badge { min-height: 24px; background-color: #142e3a; color-scheme: dark; cursor: pointer; }
 select.team-badge:hover { background-color: #2d4a54; }
 select.team-badge:focus-visible { outline: 3px solid #ffcf84; outline-offset: 2px; }
 .team-badge.team-1, .lb-row.team-1 .lb-name { color: #b5f9e1; }
 .team-badge.team-2, .lb-row.team-2 .lb-name { color: #ffcf84; }
-.roster-role { flex: none; color: var(--ice); font: 700 .8rem/1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.roster-role { color: var(--ice); font: 700 .74rem/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
 .party-roster, .party-chat { display: flex; flex-direction: column; }
 .party-roster-head, .party-chat-head, .roster-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; }
 .party-roster-head, .party-chat-head { min-height: 28px; margin-bottom: 5px; }
@@ -278,11 +281,14 @@ select.team-badge:focus-visible { outline: 3px solid #ffcf84; outline-offset: 2p
 #party-chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; margin-top: 6px; }
 #party-chat-input { padding: 8px 9px; font-size: .88rem; }
 #party-chat-send { min-height: 36px; padding: 6px 12px; font-size: 1rem; }
-.kick-player {
+.kick-player, .admin-player {
   flex: none; border: 1px solid #8e6f74; border-radius: 2px; color: #ffd0c9; background: transparent; cursor: pointer;
-  padding: 4px 9px; min-height: 28px; font: 700 .86rem/1 var(--display); letter-spacing: .04em; text-transform: uppercase;
+  padding: 4px 6px; min-height: 28px; font: 700 .82rem/1 var(--display); letter-spacing: .03em; text-transform: uppercase;
 }
 .kick-player:hover, .kick-player:active { color: #201e25; background: #ffd0c9; border-color: #ffd0c9; }
+.admin-player { color: var(--ice); border-color: #70898e; }
+.admin-player:hover:enabled { background: #2d4a54; }
+.admin-player:disabled { color: var(--muted); cursor: default; }
 .party-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid var(--edge); }
 #party-leave { background: transparent; color: #e4eff0; border-color: #718a90; }
 #party-leave:hover { background: #314b53; color: white; }
@@ -371,6 +377,10 @@ select.team-badge:focus-visible { outline: 3px solid #ffcf84; outline-offset: 2p
 }
 @media (min-width: 851px) and (max-height: 710px) {
   .party-mode-choice svg { display: none; }
+}
+@media (min-width: 851px) and (max-width: 960px), (max-width: 360px) {
+  .roster-item, .roster-identity { gap: 4px; }
+  .admin-player { width: 4.3em; padding: 2px 3px; white-space: normal; }
 }
 @media (max-width: 850px) {
   #game-container:not([data-play-mode="race"]) #controls-hint { bottom: 66px; max-width: calc(100% - 24px); }

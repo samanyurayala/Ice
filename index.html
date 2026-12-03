@@ -484,7 +484,7 @@
     <script src="./room-relay.js?v=party-3"></script>
     <script src="./party-peer.js?v=party-3"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=freestyle-challenge" />
+    <link rel="stylesheet" href="./aurora.css?v=party-admin" />
     <link rel="stylesheet" href="./race.css?v=round-settings" />
     <script src="./race-ui.js?v=freestyle-challenge"></script>
     <script src="./arena.js"></script>
@@ -1893,24 +1893,29 @@
         const rosterEl = document.getElementById("roster-list");
         const activeKickId = document.activeElement?.dataset?.kickId;
         const activeTeamId = document.activeElement?.dataset?.teamId;
-        const hostControls = isHost && gameState === "LOBBY";
+        const activeAdminId = document.activeElement?.dataset?.adminId;
+        const canManage = partyManager() && gameState === "LOBBY";
         const modePicker = document.getElementById("party-mode-picker");
         for (const input of modePicker.querySelectorAll('input[name="party-mode"]')) {
-          input.disabled = !hostControls;
+          input.disabled = !canManage;
           input.checked = input.value === gameMode;
           document.getElementById(`party-${input.value}-format`).textContent = formatRoundValue(input.value, partyRoundSettings[input.value]);
         }
-        if (settingsDialog.open && !isHost) renderRoundEditor(gameMode, partyRoundSettings, true);
+        if (settingsDialog.open && (settingsValue.readOnly !== !canManage ||
+            settingsDialog.dataset.mode !== gameMode ||
+            settingsDialog.dataset.savedValue !== String(partyRoundSettings[gameMode]))) {
+          renderRoundEditor(gameMode, partyRoundSettings, !canManage);
+        }
         RaceUI.showLobby(gameMode);
         document.getElementById("player-count-label").textContent = `Skaters · ${roomPlayers.size} of ${MAX_PLAYERS}`;
         const start = document.getElementById("host-start-match-btn");
-        start.classList.toggle("hidden", !hostControls);
+        start.classList.toggle("hidden", !isHost);
         start.disabled = gameMode === "tag" && roomPlayers.size < 2;
         if (start.disabled) start.textContent = "Need 2 skaters";
         document.getElementById("guest-wait-msg").classList.toggle("hidden", isHost);
         document.getElementById("party-leave").textContent = isHost ? "Close party" : "Leave party";
 
-        let restoreFocus = start;
+        let restoreFocus = document.getElementById("party-title");
         const rows = [];
         let readyCount = 0;
         for (const [id, player] of [...roomPlayers, ...roomSpectators]) {
@@ -1925,12 +1930,32 @@
           const name = document.createElement("span");
           name.className = "roster-name";
           name.textContent = player.name;
-          identity.append(dot, name);
+          name.title = player.name;
+          const member = document.createElement("span");
+          member.className = "roster-member";
+          const detail = document.createElement("span");
+          detail.className = "roster-detail";
+          const role = [player.isHost ? "Host" : player.isAdmin ? "Admin" : "", id === myId ? "You" : ""].filter(Boolean);
+          if (role.length) {
+            const label = document.createElement("span");
+            label.className = "roster-role";
+            label.textContent = role.join(" · ");
+            detail.append(label, " · ");
+          }
+          const readyState = document.createElement("span");
+          readyState.className = "ready-state";
+          readyState.classList.toggle("is-ready", player.ready === true);
+          readyState.textContent = watching ? "Spectator" : player.ready ? "Ready" : "Not ready";
+          if (player.ready) readyCount++;
+          detail.append(readyState);
+          detail.title = detail.textContent;
+          member.append(name, detail);
+          identity.append(dot, member);
           row.append(identity);
           if (gameMode === "soccer" && !watching) {
-            const team = document.createElement(hostControls ? "select" : "span");
+            const team = document.createElement(canManage ? "select" : "span");
             team.className = `team-badge team-${player.team}`;
-            if (hostControls) {
+            if (canManage) {
               team.setAttribute("aria-label", `Team for ${player.name}`);
               team.dataset.teamId = id;
               team.add(new Option("Team 1", "1"));
@@ -1941,18 +1966,21 @@
             } else team.textContent = `Team ${player.team}`;
             row.append(team);
           }
-          const readyState = document.createElement("span");
-          readyState.className = "ready-state";
-          readyState.classList.toggle("is-ready", player.ready === true);
-          readyState.textContent = watching ? "Spectator" : player.ready ? "Ready" : "Not ready";
-          if (player.ready) readyCount++;
-          row.append(readyState);
-          if (player.isHost || id === myId) {
-            const role = document.createElement("span");
-            role.className = "roster-role";
-            role.textContent = [player.isHost && "Host", id === myId && "You"].filter(Boolean).join(" · ");
-            row.append(role);
-          } else if (hostControls) {
+          if (isHost && !player.isHost) {
+            const admin = document.createElement("button");
+            admin.type = "button";
+            admin.className = "admin-player";
+            admin.dataset.adminId = id;
+            admin.textContent = player.isAdmin ? "Remove admin" : "Make admin";
+            admin.disabled = !player.supportsPartyAdmin && !player.isAdmin;
+            admin.title = admin.disabled ? `${player.name} must refresh to use admin controls.` :
+              player.isAdmin ? `Remove admin access from ${player.name}` : `Make ${player.name} an admin`;
+            admin.setAttribute("aria-label", admin.title);
+            admin.addEventListener("click", () => setPartyAdmin(id, !player.isAdmin));
+            if (id === activeAdminId) restoreFocus = admin;
+            row.append(admin);
+          }
+          if (canManage && !player.isHost && id !== myId) {
             const kick = document.createElement("button");
             kick.type = "button";
             kick.className = "kick-player";
@@ -1973,7 +2001,7 @@
         readyButton.disabled = roomSpectators.has(myId);
         readyButton.setAttribute("aria-pressed", String(ready));
         readyButton.textContent = roomSpectators.has(myId) ? "Waiting for a spot" : ready ? "Mark not ready" : "Ready up";
-        if (activeKickId || activeTeamId) restoreFocus.focus();
+        if (activeKickId || activeTeamId || activeAdminId) restoreFocus.focus();
       }
 
       const chatInput = document.getElementById("party-chat-input");
@@ -2040,6 +2068,8 @@
       const saveSettingsButton = document.getElementById("round-settings-save");
       function renderRoundEditor(mode, settings, readOnly) {
         const racing = mode === "race";
+        settingsDialog.dataset.mode = mode;
+        settingsDialog.dataset.savedValue = String(settings[mode]);
         document.getElementById("round-settings-mode").textContent = RaceUI.modeName(mode);
         document.getElementById("round-settings-label").textContent = racing ? "Race laps" : "Round length (seconds)";
         document.getElementById("round-settings-range").textContent = racing ? "1–5 laps" : "30–300 seconds";
@@ -2053,7 +2083,7 @@
         const inLobby = gameState === "LOBBY";
         if (!inLobby && (gameState !== "MENU" || peer)) return;
         renderRoundEditor(inLobby ? gameMode : RaceUI.selectedMode(),
-          inLobby ? partyRoundSettings : menuRoundSettings, inLobby && !isHost);
+          inLobby ? partyRoundSettings : menuRoundSettings, inLobby && !partyManager());
         settingsDialog.showModal();
         if (!settingsValue.readOnly) settingsValue.select();
       }
@@ -2063,19 +2093,13 @@
       document.getElementById("round-settings-form").addEventListener("submit", event => {
         event.preventDefault();
         const inLobby = gameState === "LOBBY";
-        if (!settingsDialog.open || (inLobby ? !isHost : gameState !== "MENU" || peer)) return;
+        if (!settingsDialog.open || (inLobby ? !partyManager() : gameState !== "MENU" || peer)) return;
         const mode = inLobby ? gameMode : RaceUI.selectedMode();
         const value = settingsValue.valueAsNumber;
         if (!validRoundValue(mode, value)) { settingsValue.reportValidity(); return; }
         settingsDialog.close();
-        const settings = inLobby ? partyRoundSettings : menuRoundSettings;
-        if (settings[mode] === value) return;
-        settings[mode] = value;
-        if (inLobby) {
-          history.replaceState({...history.state, hostedSettings:settings}, "", location.href);
-          resetPartyReadiness();
-          syncRosterToAll(`${RaceUI.modeName(mode)} set to ${formatRoundValue(mode, value)}. Ready up again.`);
-        }
+        if (inLobby) setPartyRoundValue(mode, value);
+        else menuRoundSettings[mode] = value;
       });
       document.getElementById("party-leave").addEventListener("click", leaveRink);
       document.getElementById("crystal-leave").addEventListener("click", leaveRink);
@@ -2477,7 +2501,7 @@
             <span>${(row.tenths / 10).toFixed(1)}s</span>
           </div>`).join("");
         const restart = document.getElementById("restart-btn");
-        restart.classList.toggle("hidden", !isHost);
+        restart.classList.toggle("hidden", !partyManager());
         restart.textContent = "Back to party";
         gameoverScreen.classList.remove("hidden");
       }
@@ -2607,7 +2631,8 @@
       }
 
       function setSoccerTeam(id, team) {
-        if (!isHost || gameState !== "LOBBY" || gameMode !== "soccer" || (team !== 1 && team !== 2)) return;
+        if (gameState !== "LOBBY" || gameMode !== "soccer" || (team !== 1 && team !== 2)) return;
+        if (!isHost) return requestPartyAction("team", {targetId:id, team});
         const player = roomPlayers.get(id);
         if (!player || player.team === team) return;
         player.team = team;
@@ -2730,8 +2755,9 @@
       }
 
       function setPartyMode(mode) {
-        if (!isHost || gameState !== "LOBBY" || gameMode === mode ||
+        if (gameState !== "LOBBY" || gameMode === mode ||
             !RaceUI.isGameMode(mode)) return;
+        if (!isHost) return requestPartyAction("mode", {mode});
         if (mode === "tricks" && !partySupportsFreestyle()) return;
         if (mode === "soccer" && !partySupportsSoccer()) return;
         if (mode === "tag" && !partySupportsTag()) return;
@@ -2747,6 +2773,45 @@
         if (!olderGuest) return true;
         syncRosterToAll(`${olderGuest.name} needs the host’s invite link for Freestyle. Open the link and rejoin.`);
         return false;
+      }
+
+      function partyManager(id = myId) {
+        const member = roomPlayers.get(id) || roomSpectators.get(id);
+        return (isHost && id === myId) || member?.isAdmin === true;
+      }
+
+      function setPartyAdmin(id, enabled) {
+        if (!isHost || gameState !== "LOBBY" || id === myId || typeof enabled !== "boolean") return;
+        const member = roomPlayers.get(id) || roomSpectators.get(id);
+        if (!member?.supportsPartyAdmin || member.isHost || member.isAdmin === enabled) return;
+        member.isAdmin = enabled;
+        syncRosterToAll(enabled ? `${member.name} is now an admin.` : `${member.name} is no longer an admin.`);
+      }
+
+      function setPartyRoundValue(mode, value) {
+        if (gameState !== "LOBBY" || mode !== gameMode || !validRoundValue(mode, value) || partyRoundSettings[mode] === value) return;
+        if (!isHost) return requestPartyAction("settings", {mode, value});
+        partyRoundSettings[mode] = value;
+        history.replaceState({...history.state, hostedSettings:partyRoundSettings}, "", location.href);
+        resetPartyReadiness();
+        syncRosterToAll(`${RaceUI.modeName(mode)} set to ${formatRoundValue(mode, value)}. Ready up again.`);
+      }
+
+      function requestPartyAction(action, details = {}) {
+        if (partyManager() && hostConn?.open) hostConn.send({type:"PARTY_MANAGE", roundId, action, ...details});
+      }
+
+      function applyPartyAction(senderId, data) {
+        if (!isHost || data.roundId !== roundId || !partyManager(senderId)) return;
+        switch (data.action) {
+          case "mode": return setPartyMode(data.mode);
+          case "settings": return setPartyRoundValue(data.mode, data.value);
+          case "team": return setSoccerTeam(data.targetId, data.team);
+          case "kick":
+            if (data.targetId !== senderId) kickPartyMember(data.targetId);
+            return;
+          case "lobby": return backToParty();
+        }
       }
 
       function partySupportsSoccer() {
@@ -2786,12 +2851,14 @@
       }
 
       function kickPartyMember(id) {
-        if (!isHost || gameState !== "LOBBY" || id === myId) return;
+        if (gameState !== "LOBBY" || id === myId) return;
+        const member = roomPlayers.get(id) || roomSpectators.get(id);
+        if (!member || member.isHost) return;
+        if (!isHost) return requestPartyAction("kick", {targetId:id});
         const connection = guestConns.get(id);
         if (!connection) return;
-        const name = (roomPlayers.get(id) || roomSpectators.get(id)).name;
         if (connection.open) connection.send({ type: "KICKED" });
-        removePartyMember(id, connection, `${name} was removed from the party.`);
+        removePartyMember(id, connection, `${member.name} was removed from the party.`);
         setTimeout(() => connection.close(), 1000);
       }
 
@@ -2868,6 +2935,7 @@
               supportsTagTerrain: data.supportsWideTag === true || data.supportsTagTerrain === true,
               supportsWideTag: data.supportsWideTag === true,
               supportsRoundSettings: data.supportsRoundSettings === true,
+              supportsPartyAdmin: data.supportsPartyAdmin === true, isAdmin:false,
               supportsFreestyleChallenges: data.supportsFreestyleChallenges === true,
             });
             if (gameState !== "LOBBY") {
@@ -2881,6 +2949,10 @@
             return;
           }
           if (guestConns.get(id) !== connection) return;
+          if (data.type === "PARTY_MANAGE") {
+            applyPartyAction(id, data);
+            return;
+          }
           if (data.type === "LEAVE_PARTY") {
             release();
             connection.close();
@@ -3083,7 +3155,7 @@
             }, LOBBY_REPLY_TIMEOUT);
             connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true,
               supportsSoccer:true, supportsTag:true, supportsWideTag:true, supportsSpectating:true, supportsRoundSettings:true,
-              supportsFreestyleChallenges:true });
+              supportsFreestyleChallenges:true, supportsPartyAdmin:true });
           });
           connection.on("close", () => {
             if (peer === attempt && hostConn === connection) returnToMenu(admitted
@@ -4094,8 +4166,8 @@
         });
 
         if (gameMode === "race") {
-          RaceUI.results({entries:raceStandings(), myId, canRestart:!isMultiplayer || isHost});
-          if (isMultiplayer && isHost) document.getElementById("restart-btn").textContent = "Back to party";
+          RaceUI.results({entries:raceStandings(), myId, canRestart:!isMultiplayer || partyManager()});
+          if (isMultiplayer && partyManager()) document.getElementById("restart-btn").textContent = "Back to party";
           return;
         }
         if (gameMode === "tag" && tagRound) {
@@ -4126,13 +4198,13 @@
             `;
           }).join("");
           const restartBtn = document.getElementById("restart-btn");
-          if (isHost) {
+          if (partyManager()) {
             restartBtn.classList.remove("hidden");
             restartBtn.textContent = "Back to party";
           } else {
             restartBtn.classList.add("hidden");
             document.getElementById("gameover-subtitle").textContent +=
-              " Waiting for the host to return to the party.";
+              " Waiting to return to the party.";
           }
         } else if (isMultiplayer) {
           const entries = [];
@@ -4170,13 +4242,13 @@
             .join("");
 
           const restartBtn = document.getElementById("restart-btn");
-          if (isHost) {
+          if (partyManager()) {
             restartBtn.classList.remove("hidden");
             restartBtn.textContent = "Back to party";
           } else {
             restartBtn.classList.add("hidden");
             document.getElementById("gameover-subtitle").textContent +=
-              " Waiting for the host to return to the party.";
+              " Waiting to return to the party.";
           }
         } else {
           const bestScoreKey = gameMode === "tricks" ? "frostGlideFreestyleBest"
@@ -4210,14 +4282,16 @@
       document
         .getElementById("solo-btn")
         .addEventListener("click", startSoloGame);
+      function backToParty() {
+        if (!isMultiplayer || gameState !== "GAMEOVER") return;
+        if (!isHost) return requestPartyAction("lobby");
+        showWaitingRoom(partyCode);
+        broadcastFromHost(partySnapshot("RETURN_TO_LOBBY", "The party is back in the lobby."));
+      }
       document.getElementById("restart-btn").addEventListener("click", () => {
         if (gameState !== "GAMEOVER") return;
-        if (!isMultiplayer) {
-          startSoloGame();
-        } else if (isHost) {
-          showWaitingRoom(partyCode);
-          broadcastFromHost(partySnapshot("RETURN_TO_LOBBY", "The party is back in the lobby."));
-        }
+        if (isMultiplayer) backToParty();
+        else startSoloGame();
       });
 
       document.querySelector(".mode-picker").addEventListener("change", () => previewArena(RaceUI.selectedMode()));
