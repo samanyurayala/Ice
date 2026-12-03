@@ -484,9 +484,9 @@
     <script src="./room-relay.js?v=party-3"></script>
     <script src="./party-peer.js?v=party-3"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=round-settings" />
+    <link rel="stylesheet" href="./aurora.css?v=freestyle-challenge" />
     <link rel="stylesheet" href="./race.css?v=round-settings" />
-    <script src="./race-ui.js?v=round-settings"></script>
+    <script src="./race-ui.js?v=freestyle-challenge"></script>
     <script src="./arena.js"></script>
     <script src="./tag-arena.js?v=wide-ring"></script>
     <script src="./race-art.js"></script>
@@ -494,6 +494,7 @@
     <script src="./rock-contact.js"></script>
     <script src="./soccer.js?v=dribble"></script>
     <script src="./tag.js?v=round-settings"></script>
+    <script src="./freestyle.js?v=1"></script>
   </head>
   <body>
     <div id="game-container">
@@ -518,6 +519,10 @@
             </div>
           </div>
           <div id="trick-feed"></div>
+          <div id="freestyle-challenge" hidden>
+            <div class="freestyle-heading"><span>5× challenge</span><span id="freestyle-countdown"></span></div>
+            <div aria-live="polite"><strong id="freestyle-target"></strong><span id="freestyle-status"></span></div>
+          </div>
         </div>
 
         <div class="crystal-clock-column">
@@ -1399,15 +1404,83 @@
       const pendingRedClaims = new Set();
       const collisionPenaltyTimes = new Map();
       const soccerKickTimes = new Map();
-      const POINTS_PER_SPIN = 75;
-      const SPLIT_POINTS = 75;
-      const BACKFLIP_POINTS = 100;
-      const THREE_TURN_POINTS = 50;
-      const DUCK_POINTS = 100;
-      const COMBO_BONUS_BY_TRICK_COUNT = [0, 0, 50, 100];
+      const POINTS_PER_SPIN = FreestyleChallenges.rules.spin.points;
+      const SPLIT_POINTS = FreestyleChallenges.rules.split.points;
+      const BACKFLIP_POINTS = FreestyleChallenges.rules.flip.points;
+      const THREE_TURN_POINTS = FreestyleChallenges.rules["three-turn"].points;
+      const DUCK_POINTS = FreestyleChallenges.rules["shoot-the-duck"].points;
+      const COMBO_BONUS_BY_TRICK_COUNT = FreestyleChallenges.comboBonuses;
       const NORMAL_CRYSTAL_POINTS = 100;
       const RED_CRYSTAL_POINTS = 500;
       const FINALE_CRYSTAL_MULTIPLIER = 1.5;
+      let freestyleRound = null;
+      let freestyleChallenge = null;
+      const freestyleBonuses = new Map();
+      const freestylePanel = document.getElementById("freestyle-challenge");
+      const freestyleCountdown = document.getElementById("freestyle-countdown");
+
+      function freestyleElapsed() {
+        return Math.max(0, roundSeconds() - (roundDeadline - performance.now()) / 1000);
+      }
+
+      function applyFreestyleChallenge(state, fromSnapshot = false) {
+        if (!state || !Object.hasOwn(FreestyleChallenges.rules, state.trick)) return;
+        if (freestyleChallenge && (state.slot < freestyleChallenge.slot ||
+            (state.slot === freestyleChallenge.slot && freestyleChallenge.winnerId))) return;
+        freestyleChallenge = state;
+        freestylePanel.hidden = false;
+        const {winnerId, totalBonus, winnerScore} = state;
+        if (winnerId && Number.isSafeInteger(totalBonus)) {
+          const difference = totalBonus - (freestyleBonuses.get(winnerId) || 0);
+          if (difference > 0) {
+            freestyleBonuses.set(winnerId, totalBonus);
+            if (winnerId === myId) score += difference;
+            const player = roomPlayers.get(winnerId);
+            if (player && !fromSnapshot) player.score = winnerId === myId ? score : winnerScore;
+          }
+        }
+        document.getElementById("freestyle-target").textContent = FreestyleChallenges.rules[state.trick].label;
+        document.getElementById("freestyle-status").textContent = winnerId
+          ? `${winnerId === myId ? "You claimed" : state.winnerName + " claimed"} ${state.points} pts`
+          : "First to complete wins";
+        updateLiveLeaderboard();
+      }
+
+      function publishFreestyleChallenge(state) {
+        applyFreestyleChallenge(state);
+        if (isMultiplayer) broadcastFromHost({type:"FREESTYLE_CHALLENGE", roundId, challenge:state});
+      }
+
+      function updateFreestyleChallenge(elapsed = freestyleElapsed()) {
+        if (freestyleRound?.update(elapsed) && freestyleRound.current) publishFreestyleChallenge(freestyleRound.current);
+        if (!freestyleChallenge) return;
+        const clock = Math.max(0, Math.ceil(freestyleChallenge.endsAt - elapsed)) + "s";
+        if (freestyleCountdown.textContent !== clock) freestyleCountdown.textContent = clock;
+      }
+
+      function acceptFreestyleTrick(id, slot, trick, basePoints) {
+        if (!freestyleRound || gameState !== "PLAYING" || (isMultiplayer && !roomPlayers.has(id))) return;
+        const elapsed = freestyleElapsed();
+        updateFreestyleChallenge(elapsed);
+        const bonus = freestyleRound.claim(slot, trick, id, elapsed, basePoints);
+        if (!bonus) return;
+        const player = roomPlayers.get(id);
+        publishFreestyleChallenge({...freestyleRound.current, winnerName:player?.name || myName,
+          winnerScore:(id === myId ? score : player.score) + bonus, points:basePoints + bonus,
+          totalBonus:(freestyleBonuses.get(id) || 0) + bonus});
+      }
+
+      function recordFreestyleTrick(trick, basePoints) {
+        if (gameState !== "PLAYING" || gameMode !== "tricks" || isSpectatingRound()) return;
+        updateFreestyleChallenge();
+        if (!freestyleChallenge || freestyleChallenge.winnerId || freestyleChallenge.trick !== trick) return;
+        const {slot} = freestyleChallenge;
+        if (freestyleRound) acceptFreestyleTrick(myId, slot, trick, basePoints);
+        else if (hostConn?.open) {
+          hostConn.send(localPlayerState());
+          hostConn.send({type:"FREESTYLE_CLAIM", roundId, slot, trick, basePoints});
+        }
+      }
 
       function awardCrystalPoints(base) {
         const points = finaleStarted ? base * FINALE_CRYSTAL_MULTIPLIER : base;
@@ -2545,6 +2618,7 @@
           remainingMs:Math.max(0, roundDeadline - performance.now()), chatHistory:partyChatHistory.slice(),
           race:gameMode === "race" ? {elapsed:raceClockMs(), racers:raceStandings()} : null,
           soccer:gameMode === "soccer" ? {ball:soccerGame.state(), scores:{...soccerTeamScores}} : null,
+          freestyle:gameMode === "tricks" ? freestyleChallenge : null,
           tag:gameMode === "tag" ? tagSnapshot() : null, ended:gameState === "GAMEOVER",
         };
       }
@@ -2574,6 +2648,7 @@
           applySoccerTeamScores(data.soccer.scores);
         }
         if (data.tag) receiveTagSnapshot(data.tag);
+        if (gameMode === "tricks" && data.freestyle) applyFreestyleChallenge(data.freestyle, true);
         updateLiveLeaderboard();
         if (data.ended && gameState === "PLAYING") endGame();
       }
@@ -2773,6 +2848,7 @@
               supportsTagTerrain: data.supportsWideTag === true || data.supportsTagTerrain === true,
               supportsWideTag: data.supportsWideTag === true,
               supportsRoundSettings: data.supportsRoundSettings === true,
+              supportsFreestyleChallenges: data.supportsFreestyleChallenges === true,
             });
             if (gameState !== "LOBBY") {
               connection.send(spectatorJoinSnapshot());
@@ -2799,6 +2875,13 @@
           if (!roomPlayers.has(id) || (gameMode === "race" && raceRunners.get(id)?.finishMs != null)) return;
           if (data.type === "PLAYER_STATE") {
             if (gameMode === "tag" && ![data.x, data.y, data.z, data.heading].every(Number.isFinite)) return;
+            if (gameMode === "tricks") {
+              if (!Number.isFinite(data.score)) return;
+              // Movement sent before the winner received a bonus still contains the old score.
+              const awarded = freestyleBonuses.get(id) || 0;
+              const applied = Number.isSafeInteger(data.challengeCredit) ? Math.max(0, Math.min(awarded, data.challengeCredit)) : 0;
+              data = {...data, score:data.score + awarded - applied};
+            }
             if (gameMode === "race") {
               if (!Number.isFinite(data.x) || !Number.isFinite(data.z)) return;
               data.spinAngle = 0;
@@ -2812,6 +2895,8 @@
               ...data, id,
               ...(gameMode === "soccer" ? {score:roomPlayers.get(id).score} : {}),
             }, id);
+          } else if (gameMode === "tricks" && data.type === "FREESTYLE_CLAIM") {
+            acceptFreestyleTrick(id, data.slot, data.trick, data.basePoints);
           } else if (gameMode === "tag" && data.type === "TAG_TOUCH") {
             if (tagRound.claimTouch(id, data.targetId, data.turn, data.point)) {
               broadcastFromHost(tagSnapshot());
@@ -2977,7 +3062,8 @@
               }
             }, LOBBY_REPLY_TIMEOUT);
             connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true,
-              supportsSoccer:true, supportsTag:true, supportsWideTag:true, supportsSpectating:true, supportsRoundSettings:true });
+              supportsSoccer:true, supportsTag:true, supportsWideTag:true, supportsSpectating:true, supportsRoundSettings:true,
+              supportsFreestyleChallenges:true });
           });
           connection.on("close", () => {
             if (peer === attempt && hostConn === connection) returnToMenu(admitted
@@ -3039,7 +3125,11 @@
               return;
             }
             if (!admitted) return;
-            if (data.type === "CHAT_MESSAGE" && gameState === "LOBBY") {
+            if (gameMode === "tricks" && data.type === "FREESTYLE_CHALLENGE" && data.roundId === roundId &&
+                (gameState === "PLAYING" || gameState === "GAMEOVER")) {
+              applyFreestyleChallenge(data.challenge);
+              if (gameState === "GAMEOVER" && data.challenge?.winnerId) endGame();
+            } else if (data.type === "CHAT_MESSAGE" && gameState === "LOBBY") {
               appendPartyMessage(data.message);
             } else if (data.type === "PLAYER_LEFT") {
               roomPlayers.delete(data.id);
@@ -3097,6 +3187,13 @@
           }
         }
         if (gameMode === "tricks" && !partySupportsFreestyle()) return;
+        if (gameMode === "tricks") {
+          const olderSkater = [...roomPlayers.values()].find(p => !p.isHost && !p.supportsFreestyleChallenges);
+          if (olderSkater) {
+            syncRosterToAll(`${olderSkater.name} needs to refresh and rejoin for the 5× Freestyle challenges.`);
+            return;
+          }
+        }
         if (gameMode === "soccer" && !partySupportsSoccer()) return;
         if (partyRoundSettings[gameMode] !== legacyRoundSettings[gameMode]) {
           const olderSkater = [...roomPlayers.values()].find(player => !player.isHost && !player.supportsRoundSettings);
@@ -3193,6 +3290,7 @@
           type: "PLAYER_STATE",
           roundId,
           id: myId,
+          ...(gameMode === "tricks" ? {challengeCredit:freestyleBonuses.get(myId) || 0} : {}),
           x: skater.pos.x,
           y: skater.pos.y,
           z: skater.pos.z,
@@ -3623,6 +3721,7 @@
         trickFeedEl.textContent = `Clean ${name} · +${points}`;
         spawn3DPopup(skater.pos.clone().add(new THREE.Vector3(0, 3.5, 0)), `+${points} · ${name}`, "#ffd166");
         sound.playLand(true);
+        if (gameMode === "tricks") recordFreestyleTrick(name, points);
       }
 
       function scoreGroundTricks() {
@@ -3821,6 +3920,11 @@
         score = 0;
         timeEl.textContent = timeLeft;
         roundDeadline = performance.now() + timeLeft * 1000;
+        freestyleRound = gameMode === "tricks" && (!isMultiplayer || isHost) ? new FreestyleChallenges.Round(timeLeft) : null;
+        freestyleChallenge = null;
+        freestyleBonuses.clear();
+        freestyleCountdown.textContent = "";
+        freestylePanel.hidden = true;
         finaleStarted = false;
         finaleCrystals = gameMode === "crystal" ? reds : [];
         pendingRedClaims.clear();
@@ -3879,6 +3983,7 @@
         pauseToggleBtn.hidden = false;
         updateLiveLeaderboard();
         gameState = "PLAYING";
+        if (freestyleRound) updateFreestyleChallenge(0);
         lastTime = performance.now();
         frameRequest = requestAnimationFrame(animate);
       }
@@ -4319,6 +4424,7 @@
             );
             sound.playLand(true);
             spawnIceParticles(skater.pos, 22, 0x87e0fd);
+            if (gameMode === "tricks") recordFreestyleTrick(FreestyleChallenges.jumpId(rotations, split, backflip), pts);
           } else {
             sound.playLand(false);
             spawnIceParticles(skater.pos, 10, 0xffffff);
@@ -4692,6 +4798,7 @@
 
         if (gameState === "PLAYING") {
           timestampForHud += dt;
+          if (gameMode === "tricks") updateFreestyleChallenge();
           if (isSpectatingRound()) updateSpectatorFrame(dt);
           else updatePhysics(dt);
           if (gameMode === "tag" && gameState === "PLAYING") updateTagRound();

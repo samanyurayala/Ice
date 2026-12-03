@@ -330,6 +330,12 @@ select.team-badge:focus-visible { outline: 3px solid #ffcf84; outline-offset: 2p
   background: var(--snow); outline: 1px solid var(--ink);
 }
 #trick-feed { color: #ffe1ae; height: auto; min-height: 1em; font: 600 .91rem/1.35 var(--interface); }
+#freestyle-challenge { margin-top: 7px; padding-top: 6px; border-top: 1px solid #52737a; }
+.freestyle-heading { display: flex; justify-content: space-between; gap: 6px; color: #b5f9e1; font: 700 .78rem/1.2 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+#freestyle-countdown { font-variant-numeric: tabular-nums; }
+#freestyle-target, #freestyle-status { display: block; }
+#freestyle-target { margin-top: 3px; color: var(--snow); font: 700 1.05rem/1.15 var(--display); }
+#freestyle-status { margin-top: 2px; color: var(--muted); font: 600 .76rem/1.25 var(--interface); }
 #rush-label { margin-top: 5px; color: #ffd3c9; font: 700 .93rem/1.2 var(--display); letter-spacing: .045em; white-space: pre-line; }
 #controls-hint {
   width: max-content; max-width: calc(100% - 220px); white-space: normal;

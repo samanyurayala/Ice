@@ -7,7 +7,7 @@ window.RaceUI = (() => {
 
   const modes = {
     crystal: {name: "Crystal Rush", description: "Collect crystals and land tricks. Highest score wins."},
-    tricks: {name: "Freestyle", description: "Score with three-turns, shoot-the-duck and midair combos."},
+    tricks: {name: "Freestyle", description: "Score with tricks and combos. Every 30 seconds, a new trick pays 5× to the first skater who pulls it off."},
     race: {name: "Track Race", description: "Race around Switchback Circuit. First across the finish line wins."},
     soccer: {name: "Ice Soccer", description: "Practice solo or play a team match with your party."},
     tag: {name: "Ice Tag", description: "If you’re It, bump another skater to tag them. Least time as It wins."},
