@@ -1980,7 +1980,7 @@
             if (id === activeAdminId) restoreFocus = admin;
             row.append(admin);
           }
-          if (canManage && !player.isHost && id !== myId) {
+          if (canKickPartyMember(myId, player)) {
             const kick = document.createElement("button");
             kick.type = "button";
             kick.className = "kick-player";
@@ -2807,9 +2807,7 @@
           case "mode": return setPartyMode(data.mode);
           case "settings": return setPartyRoundValue(data.mode, data.value);
           case "team": return setSoccerTeam(data.targetId, data.team);
-          case "kick":
-            if (data.targetId !== senderId) kickPartyMember(data.targetId);
-            return;
+          case "kick": return kickPartyMember(data.targetId, senderId);
           case "lobby": return backToParty();
         }
       }
@@ -2850,10 +2848,14 @@
         }
       }
 
-      function kickPartyMember(id) {
-        if (gameState !== "LOBBY" || id === myId) return;
+      function canKickPartyMember(actorId, target) {
+        if (gameState !== "LOBBY" || !target || target.isHost || target.id === actorId) return false;
+        return (isHost && actorId === myId) || (!target.isAdmin && partyManager(actorId));
+      }
+
+      function kickPartyMember(id, actorId = myId) {
         const member = roomPlayers.get(id) || roomSpectators.get(id);
-        if (!member || member.isHost) return;
+        if (!canKickPartyMember(actorId, member)) return;
         if (!isHost) return requestPartyAction("kick", {targetId:id});
         const connection = guestConns.get(id);
         if (!connection) return;
