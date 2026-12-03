@@ -1374,10 +1374,30 @@
       function formatRoundValue(mode, value) {
         return mode === "race" ? `${value} ${value === 1 ? "lap" : "laps"}` : `${value} seconds`;
       }
+      const slurs = ["nigger", "nigga", "faggot", "kike", "tranny", "trannies"];
+      const letterForms = {a:"[a4@]", e:"[e3]", i:"[i1!]", o:"[o0]"};
+      // A full mask is a boundary when a guest filters a message again.
+      const letterGap = "(?:[\\s._\\-\\u200B-\\u200D]|\\*(?!\\*))*";
+      const slurSpellings = slurs.map(word => Array.from(word, ch => letterForms[ch] || ch).join(letterGap));
+      // Digits and underscores can surround a word in a skater handle.
+      const slurPattern = new RegExp(`(?<![\\p{L}\\p{M}])(?:${slurSpellings.join("|")})(?:['’]?s)?(?![\\p{L}\\p{M}])`, "giu");
+
+      function censorPartyText(value) {
+        return typeof value === "string" ? value.replace(slurPattern, "****") : "";
+      }
+
+      function cleanSkaterName(value) {
+        return censorPartyText(typeof value === "string" ? value.trim().slice(0, 14) : "") || "Skater";
+      }
+
+      function randomSkaterName() {
+        return "Skater" + Math.floor(100 + Math.random() * 900);
+      }
+
       let myId = "local";
-      let myName =
-        localStorage.getItem("frostGlideName") ||
-        "Skater" + Math.floor(100 + Math.random() * 900);
+      const savedName = localStorage.getItem("frostGlideName");
+      let myName = cleanSkaterName(savedName || randomSkaterName());
+      if (savedName && savedName !== myName) localStorage.setItem("frostGlideName", myName);
       let myColorIndex = 0;
 
       let peer = null;
@@ -1441,7 +1461,7 @@
         }
         document.getElementById("freestyle-target").textContent = FreestyleChallenges.rules[state.trick].label;
         document.getElementById("freestyle-status").textContent = winnerId
-          ? `${winnerId === myId ? "You claimed" : state.winnerName + " claimed"} ${state.points} pts`
+          ? `${winnerId === myId ? "You claimed" : cleanSkaterName(state.winnerName) + " claimed"} ${state.points} pts`
           : "First to complete wins";
         updateLiveLeaderboard();
       }
@@ -1643,8 +1663,7 @@
       const playerNameInput = document.getElementById("player-name-input");
       playerNameInput.value = myName;
       playerNameInput.addEventListener("input", () => {
-        const cleaned = playerNameInput.value.trim();
-        myName = cleaned || "Skater";
+        myName = cleanSkaterName(playerNameInput.value);
         localStorage.setItem("frostGlideName", myName);
       });
 
@@ -2208,10 +2227,7 @@
       }
 
       function sanitizeName() {
-        const raw = playerNameInput.value.trim();
-        myName = raw
-          ? raw.slice(0, 14)
-          : "Skater" + Math.floor(100 + Math.random() * 900);
+        myName = cleanSkaterName(playerNameInput.value.trim() || randomSkaterName());
         playerNameInput.value = myName;
         localStorage.setItem("frostGlideName", myName);
       }
@@ -2638,7 +2654,7 @@
         if (data.race) {
           for (const r of data.race.racers) {
             if (!raceRunners.has(r.id)) raceRunners.set(r.id, {
-              id:r.id, name:r.name, colorCss:r.colorCss, runner:raceCourse.createRunner(0),
+              id:r.id, name:cleanSkaterName(r.name), colorCss:r.colorCss, runner:raceCourse.createRunner(0),
             });
           }
           receiveRaceUpdate(data.race);
@@ -2681,7 +2697,11 @@
       }
 
       function partyChatText(value) {
-        return typeof value === "string" ? value.trim().slice(0, PARTY_MESSAGE_LENGTH) : "";
+        return typeof value === "string" ? censorPartyText(value.trim().slice(0, PARTY_MESSAGE_LENGTH)) : "";
+      }
+
+      function cleanPartyMessage(message) {
+        return {...message, name:cleanSkaterName(message.name), text:partyChatText(message.text)};
       }
 
       function appendPartyMessage(message) {
@@ -2833,7 +2853,7 @@
               setTimeout(() => connection.close(), 1000);
               return;
             }
-            const name = String(data.name || "Skater").trim().slice(0,14) || "Skater";
+            const name = cleanSkaterName(data.name);
             const colorIndex = getNextAvailableColorIndex();
             admitted = true;
             connection.partyJoinNonce = nonce;
@@ -3098,12 +3118,12 @@
               gameMode = RaceUI.isGameMode(data.mode) ? data.mode : "crystal";
               partyRoundSettings = readRoundSettings(data.roundSettings, data.roundSettings ? defaultRoundSettings : legacyRoundSettings);
               roomPlayers.clear();
-              data.players.forEach(p => roomPlayers.set(p.id,p));
+              data.players.forEach(p => roomPlayers.set(p.id, {...p, name:cleanSkaterName(p.name)}));
               roomSpectators.clear();
-              viewers.forEach(p => roomSpectators.set(p.id,p));
+              viewers.forEach(p => roomSpectators.set(p.id, {...p, name:cleanSkaterName(p.name)}));
               myColorIndex = (roomPlayers.get(myId) || roomSpectators.get(myId)).colorIndex;
               if (!admitted && Array.isArray(data.chatHistory)) {
-                partyChatHistory.splice(0, partyChatHistory.length, ...data.chatHistory.slice(-PARTY_CHAT_LIMIT));
+                partyChatHistory.splice(0, partyChatHistory.length, ...data.chatHistory.slice(-PARTY_CHAT_LIMIT).map(cleanPartyMessage));
               }
               if (!admitted || data.type === "RETURN_TO_LOBBY") {
                 admitted = true;
@@ -3117,7 +3137,7 @@
                 if (gameMode !== oldMode) previewArena(gameMode);
                 renderWaitingRoomRoster();
               }
-              document.getElementById("party-status").textContent = data.notice || "";
+              document.getElementById("party-status").textContent = censorPartyText(data.notice);
               if (data.type === "INIT_MATCH" || data.type === "WATCH_MATCH") {
                 startMultiplayerMatch(data.obstacles, data.crystals, data.finaleCrystals);
                 if (data.type === "WATCH_MATCH") applySpectatorSnapshot(data);
@@ -3130,7 +3150,7 @@
               applyFreestyleChallenge(data.challenge);
               if (gameState === "GAMEOVER" && data.challenge?.winnerId) endGame();
             } else if (data.type === "CHAT_MESSAGE" && gameState === "LOBBY") {
-              appendPartyMessage(data.message);
+              appendPartyMessage(cleanPartyMessage(data.message));
             } else if (data.type === "PLAYER_LEFT") {
               roomPlayers.delete(data.id);
               removeRemoteSkater(data.id);
