@@ -484,7 +484,7 @@
     <script src="./room-relay.js?v=party-3"></script>
     <script src="./party-peer.js?v=party-3"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=twizzle" />
+    <link rel="stylesheet" href="./aurora.css?v=duck-balance" />
     <link rel="stylesheet" href="./race.css?v=round-settings" />
     <script src="./race-ui.js?v=freestyle-challenge"></script>
     <script src="./arena.js"></script>
@@ -516,11 +516,6 @@
               <span aria-hidden="true">A ←</span>
               <div class="balance-track" aria-hidden="true"><i class="balance-marker"></i></div>
               <span aria-hidden="true">→ D</span>
-            </div>
-            <div id="turn-timing" role="meter" aria-label="Turn angle"
-              aria-valuemin="0" aria-valuenow="0" hidden>
-              <span class="turn-cue" aria-hidden="true">Hold E</span>
-              <div class="balance-track" aria-hidden="true"><i class="balance-marker"></i></div>
             </div>
           </div>
           <div id="trick-feed"></div>
@@ -1692,43 +1687,6 @@
 
       function hideDuckBalance() {
         duckBalanceEl.hidden = true;
-      }
-
-      const turnTimingEl = document.getElementById("turn-timing");
-      const turnMarkerEl = turnTimingEl.querySelector(".balance-marker");
-      const turnCueEl = turnTimingEl.querySelector(".turn-cue");
-      const turnReleaseTolerance = Math.PI / 15;
-      function showThreeTurnTiming(angle) {
-        showTurnTiming(angle, 0);
-      }
-
-      function showTwizzleTiming(angle, spinNumber) {
-        showTurnTiming(angle, spinNumber);
-      }
-
-      function showTurnTiming(angle, spin) {
-        const target = spin ? 2 * Math.PI : Math.PI;
-        const tolerance = spin ? twizzleCatchTolerance : turnReleaseTolerance;
-        const meterEnd = target * 1.25;
-        if (turnTimingEl.dataset.spin !== String(spin)) {
-          turnTimingEl.dataset.spin = spin;
-          turnTimingEl.setAttribute("aria-label", spin ? `Twizzle spin ${spin} of 2. Tap E at 360 degrees.` : "Three-turn angle. Release E at 180 degrees.");
-          turnTimingEl.setAttribute("aria-valuemax", Math.round(meterEnd * 180 / Math.PI));
-          turnTimingEl.style.setProperty("--turn-band-start", (target - tolerance) / meterEnd * 100 + "%");
-          turnTimingEl.style.setProperty("--turn-band-end", (1 - (target + tolerance) / meterEnd) * 100 + "%");
-        }
-        const degrees = String(Math.round(angle * 180 / Math.PI));
-        if (turnTimingEl.hidden) turnTimingEl.hidden = false;
-        turnMarkerEl.style.left = Math.min(100, angle / meterEnd * 100) + "%";
-        if (turnTimingEl.getAttribute("aria-valuenow") !== degrees) turnTimingEl.setAttribute("aria-valuenow", degrees);
-        const ready = Math.abs(angle - target) <= tolerance;
-        turnTimingEl.classList.toggle("ready", ready);
-        const cue = spin ? (ready ? `Tap E · ${spin}/2` : `Spin ${spin}/2`) : (ready ? "Release E" : "Hold E");
-        if (turnCueEl.textContent !== cue) turnCueEl.textContent = cue;
-      }
-
-      function hideTurnTiming() {
-        turnTimingEl.hidden = true;
       }
 
       const startScreen = document.getElementById("start-screen");
@@ -3730,8 +3688,9 @@
       const splitWindowSeconds = 0.15;
       const fullFlip = 2 * Math.PI;
       const flipLandingTolerance = Math.PI / 5;
+      const turnReleaseTolerance = Math.PI / 6;
       let threeTurn = null;
-      const twizzleCatchTolerance = Math.PI / 9;
+      const twizzleCatchTolerance = 2 * Math.PI / 9;
       let twizzle = null;
       const duckHoldSeconds = 2;
       const duckCenterLimit = 0.30;
@@ -3745,7 +3704,6 @@
       function interruptThreeTurn(message) {
         if (!threeTurn) return;
         threeTurn = null;
-        hideTurnTiming();
         if (message) trickFeedEl.textContent = message;
       }
 
@@ -3826,7 +3784,6 @@
           inwardZ: -Math.sin(skater.heading) * notch,
         };
         trickFeedEl.textContent = "Release E as your blades face backward.";
-        showThreeTurnTiming(0);
       }
 
       function releaseThreeTurn() {
@@ -3858,8 +3815,6 @@
           skater.turnPose = threeTurn.edge * Math.min(1, threeTurn.angle / 0.5);
           if (threeTurn.angle > Math.PI + turnReleaseTolerance) {
             interruptThreeTurn("Over-rotated. Release E sooner.");
-          } else {
-            showThreeTurnTiming(threeTurn.angle);
           }
         } else if (!threeTurn && (skater.turnYaw || skater.turnPose)) {
           skater.turnYaw -= Math.sign(skater.turnYaw) * Math.min(Math.abs(skater.turnYaw), dt * 10);
@@ -3880,7 +3835,6 @@
         }
         twizzle = {spin:1, angle:0, caught:false};
         trickFeedEl.textContent = "Tap E when you face forward to switch feet.";
-        showTwizzleTiming(0, 1);
       }
 
       function stopTwizzle(message) {
@@ -3888,7 +3842,6 @@
         twizzle = null;
         // Recover from the current pose without unwinding a whole revolution.
         skater.turnYaw = Math.atan2(Math.sin(skater.turnYaw), Math.cos(skater.turnYaw));
-        hideTurnTiming();
         if (message) trickFeedEl.textContent = message;
       }
 
@@ -3907,7 +3860,6 @@
           twizzle.spin = 2;
           twizzle.angle = 0;
           trickFeedEl.textContent = "Foot switched. Tap E facing forward to finish.";
-          showTwizzleTiming(0, 2);
         } else {
           twizzle.caught = true;
         }
@@ -3925,8 +3877,6 @@
         skater.turnPose += THREE.MathUtils.clamp(direction - skater.turnPose, -12 * dt, 12 * dt);
         if (twizzle.angle > 2 * Math.PI + twizzleCatchTolerance) {
           stopTwizzle("Over-rotated. Tap E sooner.");
-        } else {
-          showTwizzleTiming(twizzle.angle, twizzle.spin);
         }
       }
 
@@ -4525,11 +4475,8 @@
             const previousPitch = skater.flipPitch;
             skater.flipPitch -= 10 * airDt;
             skater.flipTuck = Math.min(1, skater.flipTuck + airDt * 12);
-            const windowStart = -fullFlip + flipLandingTolerance;
             const windowEnd = -fullFlip - flipLandingTolerance;
-            if (previousPitch > windowStart && skater.flipPitch <= windowStart) {
-              trickFeedEl.textContent = "Blades down! Release S.";
-            } else if (previousPitch >= windowEnd && skater.flipPitch < windowEnd) {
+            if (previousPitch >= windowEnd && skater.flipPitch < windowEnd) {
               trickFeedEl.textContent = "Over-rotated";
             }
           } else if (skater.flipState) {

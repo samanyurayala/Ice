@@ -321,8 +321,8 @@ select.team-badge:focus-visible { outline: 3px solid #ffcf84; outline-offset: 2p
 .lb-row.me { color: var(--ice); }
 #trick-feed-container { width: min(22rem, 40vw); max-width: 40vw; }
 .trick-feed-heading { position: relative; }
-.trick-feed-heading:has([role="meter"]:not([hidden])) > #feed-label { visibility: hidden; }
-.trick-feed-heading [role="meter"]:not([hidden]) {
+.trick-feed-heading:has(#duck-balance:not([hidden])) > #feed-label { visibility: hidden; }
+#duck-balance:not([hidden]) {
   position: absolute; inset: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center; gap: .45rem; color: var(--snow); letter-spacing: 0;
 }
@@ -330,11 +330,7 @@ select.team-badge:focus-visible { outline: 3px solid #ffcf84; outline-offset: 2p
 .balance-track::before {
   content: ""; position: absolute; inset: 0 35%; background: #2d7063; border-inline: 2px dashed var(--ice);
 }
-.trick-feed-heading #turn-timing:not([hidden]) { grid-template-columns: 5.5em minmax(0, 1fr); }
-#turn-timing .balance-track::before { inset-inline: var(--turn-band-start) var(--turn-band-end); }
-.turn-cue { text-align: left; white-space: nowrap; }
-#turn-timing.ready .turn-cue { color: var(--ice); }
-.trick-feed-heading .ready .balance-track::before { background: #46947c; border-inline-style: solid; }
+#duck-balance.ready .balance-track::before { background: #46947c; border-inline-style: solid; }
 .balance-marker {
   position: absolute; left: 50%; top: 50%; width: 5px; height: 14px; transform: translate(-50%, -50%);
   background: var(--snow); outline: 1px solid var(--ink);
