@@ -2,7 +2,7 @@ window.FreestyleChallenges = (() => {
   const windowSeconds = 30;
   const comboBonuses = [0, 0, 50, 100];
   const rules = {
-    "three-turn": {label:"Three-turn", points:50},
+    "three-turn": {label:"Three-turn", points:100},
     "shoot-the-duck": {label:"Shoot-the-duck", points:100},
     spin: {label:"360° spin", points:75},
     split: {label:"Split jump", points:75},
