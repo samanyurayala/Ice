@@ -2,7 +2,7 @@ window.FreestyleChallenges = (() => {
   const windowSeconds = 30;
   const comboBonuses = [0, 0, 50, 100];
   const rules = {
-    "three-turn": {label:"Three-turn", points:100},
+    "three-turn": {label:"Three-turn", points:75},
     "shoot-the-duck": {label:"Shoot-the-duck", points:100},
     twizzle: {label:"Switch-foot twizzle", points:200},
     spin: {label:"360° spin", points:75},
@@ -58,7 +58,8 @@ window.FreestyleChallenges = (() => {
       const doubleSpin = trick.startsWith("spin") && basePoints === normal + rules.spin.points;
       if (basePoints !== normal && !doubleSpin) return 0;
       this.current = {...target, winnerId:playerId};
-      return 4 * basePoints;
+      const challengeTotal = 3 * basePoints + 250;
+      return challengeTotal - basePoints; // The skater already earned the base score.
     }
   }
 

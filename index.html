@@ -486,7 +486,7 @@
     <link rel="stylesheet" href="./fonts/arcade.css" />
     <link rel="stylesheet" href="./aurora.css?v=duck-balance" />
     <link rel="stylesheet" href="./race.css?v=round-settings" />
-    <script src="./race-ui.js?v=freestyle-challenge"></script>
+    <script src="./race-ui.js?v=challenge-payout"></script>
     <script src="./arena.js"></script>
     <script src="./tag-arena.js?v=wide-ring"></script>
     <script src="./race-art.js"></script>
@@ -494,7 +494,7 @@
     <script src="./rock-contact.js"></script>
     <script src="./soccer.js?v=dribble"></script>
     <script src="./tag.js?v=round-settings"></script>
-    <script src="./freestyle.js?v=3"></script>
+    <script src="./freestyle.js?v=4"></script>
   </head>
   <body>
     <div id="game-container">
@@ -520,7 +520,7 @@
           </div>
           <div id="trick-feed"></div>
           <div id="freestyle-challenge" hidden>
-            <div class="freestyle-heading"><span>5× challenge</span><span id="freestyle-countdown"></span></div>
+            <div class="freestyle-heading"><span>Challenge · 3× + 250 pts</span><span id="freestyle-countdown"></span></div>
             <div aria-live="polite"><strong id="freestyle-target"></strong><span id="freestyle-status"></span></div>
           </div>
         </div>
@@ -3286,7 +3286,7 @@
         if (gameMode === "tricks") {
           const olderSkater = [...roomPlayers.values()].find(p => !p.isHost && !p.supportsFreestyleChallenges);
           if (olderSkater) {
-            syncRosterToAll(`${olderSkater.name} needs to refresh and rejoin for the 5× Freestyle challenges.`);
+            syncRosterToAll(`${olderSkater.name} needs to refresh and rejoin for Freestyle challenges.`);
             return;
           }
         }
