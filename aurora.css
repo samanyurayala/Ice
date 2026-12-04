@@ -330,10 +330,10 @@ select.team-badge:focus-visible { outline: 3px solid #ffcf84; outline-offset: 2p
 .balance-track::before {
   content: ""; position: absolute; inset: 0 35%; background: #2d7063; border-inline: 2px dashed var(--ice);
 }
-.trick-feed-heading #three-turn-timing:not([hidden]) { grid-template-columns: 4.5em minmax(0, 1fr); }
-#three-turn-timing .balance-track::before { inset-inline: var(--turn-band-start) var(--turn-band-end); }
+.trick-feed-heading #turn-timing:not([hidden]) { grid-template-columns: 5.5em minmax(0, 1fr); }
+#turn-timing .balance-track::before { inset-inline: var(--turn-band-start) var(--turn-band-end); }
 .turn-cue { text-align: left; white-space: nowrap; }
-#three-turn-timing.ready .turn-cue { color: var(--ice); }
+#turn-timing.ready .turn-cue { color: var(--ice); }
 .trick-feed-heading .ready .balance-track::before { background: #46947c; border-inline-style: solid; }
 .balance-marker {
   position: absolute; left: 50%; top: 50%; width: 5px; height: 14px; transform: translate(-50%, -50%);

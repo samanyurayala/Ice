@@ -4,6 +4,7 @@ window.FreestyleChallenges = (() => {
   const rules = {
     "three-turn": {label:"Three-turn", points:100},
     "shoot-the-duck": {label:"Shoot-the-duck", points:100},
+    twizzle: {label:"Switch-foot twizzle", points:200},
     spin: {label:"360° spin", points:75},
     split: {label:"Split jump", points:75},
     flip: {label:"Backflip", points:100},
@@ -25,8 +26,9 @@ window.FreestyleChallenges = (() => {
   }
 
   class Round {
-    constructor(durationSeconds) {
+    constructor(durationSeconds, {includeTwizzle = true} = {}) {
       this.durationSeconds = durationSeconds;
+      this.trickIds = includeTwizzle ? trickIds : trickIds.filter(id => id !== "twizzle");
       this.current = null;
       this.ended = false;
     }
@@ -41,7 +43,7 @@ window.FreestyleChallenges = (() => {
       }
       const slot = Math.floor(elapsedSeconds / windowSeconds);
       if (this.current && slot <= this.current.slot) return false;
-      const choices = trickIds.filter(id => id !== this.current?.trick);
+      const choices = this.trickIds.filter(id => id !== this.current?.trick);
       const trick = choices[Math.floor(Math.random() * choices.length)];
       this.current = {slot, trick, winnerId:null, endsAt:Math.min(this.durationSeconds, (slot + 1) * windowSeconds)};
       return true;

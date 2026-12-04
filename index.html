@@ -484,7 +484,7 @@
     <script src="./room-relay.js?v=party-3"></script>
     <script src="./party-peer.js?v=party-3"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=three-turn-timing" />
+    <link rel="stylesheet" href="./aurora.css?v=twizzle" />
     <link rel="stylesheet" href="./race.css?v=round-settings" />
     <script src="./race-ui.js?v=freestyle-challenge"></script>
     <script src="./arena.js"></script>
@@ -494,7 +494,7 @@
     <script src="./rock-contact.js"></script>
     <script src="./soccer.js?v=dribble"></script>
     <script src="./tag.js?v=round-settings"></script>
-    <script src="./freestyle.js?v=2"></script>
+    <script src="./freestyle.js?v=3"></script>
   </head>
   <body>
     <div id="game-container">
@@ -517,7 +517,7 @@
               <div class="balance-track" aria-hidden="true"><i class="balance-marker"></i></div>
               <span aria-hidden="true">→ D</span>
             </div>
-            <div id="three-turn-timing" role="meter" aria-label="Three-turn angle. Release E at 180 degrees."
+            <div id="turn-timing" role="meter" aria-label="Turn angle"
               aria-valuemin="0" aria-valuenow="0" hidden>
               <span class="turn-cue" aria-hidden="true">Hold E</span>
               <div class="balance-track" aria-hidden="true"><i class="balance-marker"></i></div>
@@ -576,7 +576,7 @@
         <span class="key">←</span><span class="key">→</span> Turn / snowbank spin
         &nbsp;|&nbsp; <span class="key">SPACE</span> Hop &nbsp;|&nbsp;
         <span class="key">S</span> Hold for snowbank flip &nbsp;|&nbsp;
-        <span class="key">E</span> Hold for three-turn / tap for snowbank split &nbsp;|&nbsp;
+        <span class="key">E</span> Tap straight for twizzle / hold in a curve for three-turn / tap at snowbank peak for split &nbsp;|&nbsp;
         <span class="key">C</span> Hold for shoot-the-duck &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
         </span>
         <span class="race-controls">
@@ -1433,6 +1433,7 @@
       const SPLIT_POINTS = FreestyleChallenges.rules.split.points;
       const BACKFLIP_POINTS = FreestyleChallenges.rules.flip.points;
       const THREE_TURN_POINTS = FreestyleChallenges.rules["three-turn"].points;
+      const TWIZZLE_POINTS = FreestyleChallenges.rules.twizzle.points;
       const DUCK_POINTS = FreestyleChallenges.rules["shoot-the-duck"].points;
       const COMBO_BONUS_BY_TRICK_COUNT = FreestyleChallenges.comboBonuses;
       const NORMAL_CRYSTAL_POINTS = 100;
@@ -1693,27 +1694,40 @@
         duckBalanceEl.hidden = true;
       }
 
-      const turnTimingEl = document.getElementById("three-turn-timing");
+      const turnTimingEl = document.getElementById("turn-timing");
       const turnMarkerEl = turnTimingEl.querySelector(".balance-marker");
       const turnCueEl = turnTimingEl.querySelector(".turn-cue");
       const turnReleaseTolerance = Math.PI / 15;
-      const turnMeterEnd = Math.PI * 1.25;
-      turnTimingEl.setAttribute("aria-valuemax", Math.round(turnMeterEnd * 180 / Math.PI));
-      turnTimingEl.style.setProperty("--turn-band-start", (Math.PI - turnReleaseTolerance) / turnMeterEnd * 100 + "%");
-      turnTimingEl.style.setProperty("--turn-band-end", (1 - (Math.PI + turnReleaseTolerance) / turnMeterEnd) * 100 + "%");
-
       function showThreeTurnTiming(angle) {
+        showTurnTiming(angle, 0);
+      }
+
+      function showTwizzleTiming(angle, spinNumber) {
+        showTurnTiming(angle, spinNumber);
+      }
+
+      function showTurnTiming(angle, spin) {
+        const target = spin ? 2 * Math.PI : Math.PI;
+        const tolerance = spin ? twizzleCatchTolerance : turnReleaseTolerance;
+        const meterEnd = target * 1.25;
+        if (turnTimingEl.dataset.spin !== String(spin)) {
+          turnTimingEl.dataset.spin = spin;
+          turnTimingEl.setAttribute("aria-label", spin ? `Twizzle spin ${spin} of 2. Tap E at 360 degrees.` : "Three-turn angle. Release E at 180 degrees.");
+          turnTimingEl.setAttribute("aria-valuemax", Math.round(meterEnd * 180 / Math.PI));
+          turnTimingEl.style.setProperty("--turn-band-start", (target - tolerance) / meterEnd * 100 + "%");
+          turnTimingEl.style.setProperty("--turn-band-end", (1 - (target + tolerance) / meterEnd) * 100 + "%");
+        }
         const degrees = String(Math.round(angle * 180 / Math.PI));
         if (turnTimingEl.hidden) turnTimingEl.hidden = false;
-        turnMarkerEl.style.left = Math.min(100, angle / turnMeterEnd * 100) + "%";
+        turnMarkerEl.style.left = Math.min(100, angle / meterEnd * 100) + "%";
         if (turnTimingEl.getAttribute("aria-valuenow") !== degrees) turnTimingEl.setAttribute("aria-valuenow", degrees);
-        const ready = Math.abs(angle - Math.PI) <= turnReleaseTolerance;
+        const ready = Math.abs(angle - target) <= tolerance;
         turnTimingEl.classList.toggle("ready", ready);
-        const cue = ready ? "Release E" : "Hold E";
+        const cue = spin ? (ready ? `Tap E · ${spin}/2` : `Spin ${spin}/2`) : (ready ? "Release E" : "Hold E");
         if (turnCueEl.textContent !== cue) turnCueEl.textContent = cue;
       }
 
-      function hideThreeTurnTiming() {
+      function hideTurnTiming() {
         turnTimingEl.hidden = true;
       }
 
@@ -2968,6 +2982,7 @@
               supportsRoundSettings: data.supportsRoundSettings === true,
               supportsPartyAdmin: data.supportsPartyAdmin === true, isAdmin:false,
               supportsFreestyleChallenges: data.supportsFreestyleChallenges === true,
+              supportsTwizzle: data.supportsTwizzle === true,
             });
             if (gameState !== "LOBBY") {
               connection.send(spectatorJoinSnapshot());
@@ -3186,7 +3201,7 @@
             }, LOBBY_REPLY_TIMEOUT);
             connection.send({ type:"JOIN_REQUEST", name:myName, supportsFreestyle:true, supportsRockSizes:true,
               supportsSoccer:true, supportsTag:true, supportsWideTag:true, supportsSpectating:true, supportsRoundSettings:true,
-              supportsFreestyleChallenges:true, supportsPartyAdmin:true });
+              supportsFreestyleChallenges:true, supportsPartyAdmin:true, supportsTwizzle:true });
           });
           connection.on("close", () => {
             if (peer === attempt && hostConn === connection) returnToMenu(admitted
@@ -3716,6 +3731,8 @@
       const fullFlip = 2 * Math.PI;
       const flipLandingTolerance = Math.PI / 5;
       let threeTurn = null;
+      const twizzleCatchTolerance = Math.PI / 9;
+      let twizzle = null;
       const duckHoldSeconds = 2;
       const duckCenterLimit = 0.30;
       const duckStandSeconds = 0.28;
@@ -3728,7 +3745,7 @@
       function interruptThreeTurn(message) {
         if (!threeTurn) return;
         threeTurn = null;
-        hideThreeTurnTiming();
+        hideTurnTiming();
         if (message) trickFeedEl.textContent = message;
       }
 
@@ -3741,11 +3758,12 @@
 
       function interruptGroundTricks() {
         interruptThreeTurn();
+        stopTwizzle("Twizzle interrupted.");
         stopDuck("Shoot-the-duck interrupted.");
       }
 
       function startDuck() {
-        if (duck || skater.duckPose || threeTurn || skater.turnPose || skater.isAirborne || skater.fall) return;
+        if (duck || skater.duckPose || threeTurn || twizzle || skater.turnPose || skater.isAirborne || skater.fall) return;
         const speed = skater.vel.x * Math.sin(skater.heading) + skater.vel.z * Math.cos(skater.heading);
         if (speed < 8 || keys.ShiftLeft || keys.ShiftRight) {
           trickFeedEl.textContent = "Build speed, then hold C to crouch.";
@@ -3793,7 +3811,7 @@
       }
 
       function startThreeTurn() {
-        if (threeTurn || duck || skater.duckPose || skater.fall || skater.turnPose || skater.isAirborne) return;
+        if (threeTurn || twizzle || duck || skater.duckPose || skater.fall || skater.turnPose || skater.isAirborne) return;
         const edge = steeringInput();
         const forwardSpeed = skater.vel.x * Math.sin(skater.heading) + skater.vel.z * Math.cos(skater.heading);
         if (!edge || forwardSpeed < 8 || keys.ShiftLeft || keys.ShiftRight) {
@@ -3849,6 +3867,69 @@
         }
       }
 
+      function holdingTwizzleLine() {
+        return !steeringInput() && !keys.ShiftLeft && !keys.ShiftRight && !keys.KeyS && !keys.ArrowDown;
+      }
+
+      function startTwizzle() {
+        if (twizzle || threeTurn || duck || skater.duckPose || skater.turnPose || skater.fall || skater.isAirborne) return;
+        const forwardSpeed = skater.vel.x * Math.sin(skater.heading) + skater.vel.z * Math.cos(skater.heading);
+        if (forwardSpeed < 8 || !holdingTwizzleLine()) {
+          trickFeedEl.textContent = "Skate straight ahead at speed, then tap E.";
+          return;
+        }
+        twizzle = {spin:1, angle:0, caught:false};
+        trickFeedEl.textContent = "Tap E when you face forward to switch feet.";
+        showTwizzleTiming(0, 1);
+      }
+
+      function stopTwizzle(message) {
+        if (!twizzle) return;
+        twizzle = null;
+        // Recover from the current pose without unwinding a whole revolution.
+        skater.turnYaw = Math.atan2(Math.sin(skater.turnYaw), Math.cos(skater.turnYaw));
+        hideTurnTiming();
+        if (message) trickFeedEl.textContent = message;
+      }
+
+      function catchTwizzle() {
+        if (twizzle.caught) return;
+        if (!holdingTwizzleLine()) {
+          stopTwizzle("Edge lost. Glide straight through both spins.");
+          return;
+        }
+        if (Math.abs(twizzle.angle - 2 * Math.PI) > twizzleCatchTolerance) {
+          stopTwizzle("Caught it early. Wait until you face forward.");
+          return;
+        }
+        skater.turnYaw = 0;
+        if (twizzle.spin === 1) {
+          twizzle.spin = 2;
+          twizzle.angle = 0;
+          trickFeedEl.textContent = "Foot switched. Tap E facing forward to finish.";
+          showTwizzleTiming(0, 2);
+        } else {
+          twizzle.caught = true;
+        }
+      }
+
+      function updateTwizzle(dt, forwardSpeed) {
+        if (twizzle.caught) return;
+        if (!holdingTwizzleLine() || forwardSpeed < 3.5) {
+          stopTwizzle("Edge lost. Glide straight through both spins.");
+          return;
+        }
+        const direction = twizzle.spin === 1 ? 1 : -1;
+        twizzle.angle += (twizzle.spin === 1 ? 6.5 : 8) * dt;
+        skater.turnYaw = direction * twizzle.angle;
+        skater.turnPose += THREE.MathUtils.clamp(direction - skater.turnPose, -12 * dt, 12 * dt);
+        if (twizzle.angle > 2 * Math.PI + twizzleCatchTolerance) {
+          stopTwizzle("Over-rotated. Tap E sooner.");
+        } else {
+          showTwizzleTiming(twizzle.angle, twizzle.spin);
+        }
+      }
+
       function awardGroundTrick(name, points) {
         score += points;
         trickFeedEl.textContent = `Clean ${name} · +${points}`;
@@ -3864,6 +3945,9 @@
         } else if (threeTurn?.caught) {
           interruptThreeTurn();
           awardGroundTrick("three-turn", THREE_TURN_POINTS);
+        } else if (twizzle?.caught) {
+          stopTwizzle();
+          awardGroundTrick("twizzle", TWIZZLE_POINTS);
         }
       }
 
@@ -3943,7 +4027,9 @@
           skater.flipState = "tucked";
           trickFeedEl.textContent = "Release S when your blades come back under you.";
         } else if (e.code === "KeyE" && !e.repeat && !skater.isAirborne) {
-          startThreeTurn();
+          if (twizzle) catchTwizzle();
+          else if (steeringInput()) startThreeTurn();
+          else startTwizzle();
         } else if (e.code === "KeyE" && !e.repeat && skater.isAirborne && skater.splitState === "ready") {
           const atPeak = Math.abs(skater.vel.y) <= gravity * splitWindowSeconds;
           skater.splitState = atPeak ? "active" : null;
@@ -4054,7 +4140,11 @@
         score = 0;
         timeEl.textContent = timeLeft;
         roundDeadline = performance.now() + timeLeft * 1000;
-        freestyleRound = gameMode === "tricks" && (!isMultiplayer || isHost) ? new FreestyleChallenges.Round(timeLeft) : null;
+        freestyleRound = null;
+        if (gameMode === "tricks" && (!isMultiplayer || isHost)) {
+          const includeTwizzle = !isMultiplayer || [...roomPlayers.values()].every(p => p.isHost || p.supportsTwizzle);
+          freestyleRound = new FreestyleChallenges.Round(timeLeft, {includeTwizzle});
+        }
         freestyleChallenge = null;
         freestyleBonuses.clear();
         freestyleCountdown.textContent = "";
@@ -4063,12 +4153,12 @@
         finaleCrystals = gameMode === "crystal" ? reds : [];
         pendingRedClaims.clear();
         document.getElementById("rush-label").hidden = true;
-        trickFeedEl.textContent = racing ? "" : gameMode === "soccer"
+        trickFeedEl.textContent = racing || gameMode === "tag" ? "" : gameMode === "soccer"
           ? isMultiplayer
             ? roomSpectators.has(myId) ? "Team 1 attacks mint. Team 2 attacks gold."
               : `Attack the ${roomPlayers.get(myId).team === 1 ? "mint" : "gold"} goal. Skate to the ball to dribble.`
             : "Skate to the ball to dribble. Aim for either goal and press Space."
-          : "For a three-turn, hold E in a fast curve. Release as your skates point backward.";
+          : "Skate straight and tap E to twizzle. Tap E facing forward on each spin.";
 
         crystals.forEach((c) => {
           scene.remove(c.mesh);
@@ -4467,7 +4557,7 @@
         );
 
         if (!skater.isAirborne) {
-          if (!threeTurn && !duck) {
+          if (!threeTurn && !twizzle && !duck) {
             if (pushForward) skater.vel.addScaledVector(forward, 34 * skateSpeedFactor * dt);
             if (pushBack) skater.vel.addScaledVector(forward, -20 * skateSpeedFactor * dt);
           }
@@ -4483,7 +4573,7 @@
 
           const damping = skater.isBraking
             ? Math.pow(0.06, dt)
-            : Math.pow(duck ? 0.78 : 0.55, dt);
+            : Math.pow(duck || twizzle ? 0.78 : 0.55, dt);
           skater.vel.x *= damping;
           skater.vel.z *= damping;
 
@@ -4502,6 +4592,7 @@
         if (!racing && !soccer && !tagging) {
           const forwardSpeed = skater.vel.dot(forward);
           if (duck || skater.duckPose) updateDuck(dt, turnInput, forwardSpeed);
+          else if (twizzle) updateTwizzle(dt, forwardSpeed);
           else updateThreeTurn(dt, turnInput, forwardSpeed);
         }
 
