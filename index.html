@@ -484,7 +484,7 @@
     <script src="./room-relay.js?v=party-3"></script>
     <script src="./party-peer.js?v=party-3"></script>
     <link rel="stylesheet" href="./fonts/arcade.css" />
-    <link rel="stylesheet" href="./aurora.css?v=party-admin" />
+    <link rel="stylesheet" href="./aurora.css?v=three-turn-timing" />
     <link rel="stylesheet" href="./race.css?v=round-settings" />
     <script src="./race-ui.js?v=freestyle-challenge"></script>
     <script src="./arena.js"></script>
@@ -516,6 +516,11 @@
               <span aria-hidden="true">A ←</span>
               <div class="balance-track" aria-hidden="true"><i class="balance-marker"></i></div>
               <span aria-hidden="true">→ D</span>
+            </div>
+            <div id="three-turn-timing" role="meter" aria-label="Three-turn angle. Release E at 180 degrees."
+              aria-valuemin="0" aria-valuenow="0" hidden>
+              <span class="turn-cue" aria-hidden="true">Hold E</span>
+              <div class="balance-track" aria-hidden="true"><i class="balance-marker"></i></div>
             </div>
           </div>
           <div id="trick-feed"></div>
@@ -571,7 +576,7 @@
         <span class="key">←</span><span class="key">→</span> Turn / snowbank spin
         &nbsp;|&nbsp; <span class="key">SPACE</span> Hop &nbsp;|&nbsp;
         <span class="key">S</span> Hold for snowbank flip &nbsp;|&nbsp;
-        <span class="key">E</span> Three-turn / snowbank split &nbsp;|&nbsp;
+        <span class="key">E</span> Hold for three-turn / tap for snowbank split &nbsp;|&nbsp;
         <span class="key">C</span> Hold for shoot-the-duck &nbsp;|&nbsp; <span class="key">SHIFT</span> Brake
         </span>
         <span class="race-controls">
@@ -1686,6 +1691,30 @@
 
       function hideDuckBalance() {
         duckBalanceEl.hidden = true;
+      }
+
+      const turnTimingEl = document.getElementById("three-turn-timing");
+      const turnMarkerEl = turnTimingEl.querySelector(".balance-marker");
+      const turnCueEl = turnTimingEl.querySelector(".turn-cue");
+      const turnReleaseTolerance = Math.PI / 15;
+      const turnMeterEnd = Math.PI * 1.25;
+      turnTimingEl.setAttribute("aria-valuemax", Math.round(turnMeterEnd * 180 / Math.PI));
+      turnTimingEl.style.setProperty("--turn-band-start", (Math.PI - turnReleaseTolerance) / turnMeterEnd * 100 + "%");
+      turnTimingEl.style.setProperty("--turn-band-end", (1 - (Math.PI + turnReleaseTolerance) / turnMeterEnd) * 100 + "%");
+
+      function showThreeTurnTiming(angle) {
+        const degrees = String(Math.round(angle * 180 / Math.PI));
+        if (turnTimingEl.hidden) turnTimingEl.hidden = false;
+        turnMarkerEl.style.left = Math.min(100, angle / turnMeterEnd * 100) + "%";
+        if (turnTimingEl.getAttribute("aria-valuenow") !== degrees) turnTimingEl.setAttribute("aria-valuenow", degrees);
+        const ready = Math.abs(angle - Math.PI) <= turnReleaseTolerance;
+        turnTimingEl.classList.toggle("ready", ready);
+        const cue = ready ? "Release E" : "Hold E";
+        if (turnCueEl.textContent !== cue) turnCueEl.textContent = cue;
+      }
+
+      function hideThreeTurnTiming() {
+        turnTimingEl.hidden = true;
       }
 
       const startScreen = document.getElementById("start-screen");
@@ -3686,9 +3715,6 @@
       const splitWindowSeconds = 0.15;
       const fullFlip = 2 * Math.PI;
       const flipLandingTolerance = Math.PI / 5;
-      const pivotSeconds = 0.32;
-      const exitHoldSeconds = 1;
-      let carveSeconds = 0; // Signed by the direction of the entry edge.
       let threeTurn = null;
       const duckHoldSeconds = 2;
       const duckCenterLimit = 0.30;
@@ -3699,9 +3725,11 @@
         return Number(Boolean(keys.KeyA || keys.ArrowLeft)) - Number(Boolean(keys.KeyD || keys.ArrowRight));
       }
 
-      function interruptThreeTurn() {
+      function interruptThreeTurn(message) {
+        if (!threeTurn) return;
         threeTurn = null;
-        carveSeconds = 0;
+        hideThreeTurnTiming();
+        if (message) trickFeedEl.textContent = message;
       }
 
       function stopDuck(message) {
@@ -3765,48 +3793,59 @@
       }
 
       function startThreeTurn() {
-        if (threeTurn || duck || skater.duckPose || skater.fall || skater.turnPose || keys.ShiftLeft || keys.ShiftRight) return;
+        if (threeTurn || duck || skater.duckPose || skater.fall || skater.turnPose || skater.isAirborne) return;
         const edge = steeringInput();
-        const entryTime = edge * carveSeconds;
-        if (!edge || entryTime < 0.20 || entryTime > 0.85) {
-          trickFeedEl.textContent = entryTime > 0.85
-            ? "Late pivot. Start a fresh curve, then tap E."
-            : "Build speed, start a curve, then tap E.";
+        const forwardSpeed = skater.vel.x * Math.sin(skater.heading) + skater.vel.z * Math.cos(skater.heading);
+        if (!edge || forwardSpeed < 8 || keys.ShiftLeft || keys.ShiftRight) {
+          trickFeedEl.textContent = "Build speed, then hold E while turning.";
           return;
         }
-        const notch = edge * Math.min(1.25, 0.06 * Math.hypot(skater.vel.x, skater.vel.z));
+        const notch = edge * Math.min(1.25, 0.06 * forwardSpeed);
         threeTurn = {
-          edge, elapsed: 0, scored: false, bladeOffset: 0,
+          edge, angle: 0, angularSpeed: 2.6 + 0.075 * Math.min(forwardSpeed, 30),
+          caught: false, bladeOffset: 0,
           inwardX: Math.cos(skater.heading) * notch,
           inwardZ: -Math.sin(skater.heading) * notch,
         };
-        trickFeedEl.textContent = "Hold the curve for one second.";
+        trickFeedEl.textContent = "Release E as your blades face backward.";
+        showThreeTurnTiming(0);
+      }
+
+      function releaseThreeTurn() {
+        if (!threeTurn || threeTurn.caught) return;
+        if (steeringInput() !== threeTurn.edge || keys.ShiftLeft || keys.ShiftRight) {
+          interruptThreeTurn("Edge lost. Keep turning until you release E.");
+        } else if (Math.abs(threeTurn.angle - Math.PI) <= turnReleaseTolerance) {
+          threeTurn.caught = true;
+          skater.turnYaw = threeTurn.edge * Math.PI;
+        } else {
+          interruptThreeTurn("Released early. Let your blades turn farther.");
+        }
       }
 
       function updateThreeTurn(dt, steer, forwardSpeed) {
-        if (threeTurn && (steer !== threeTurn.edge || skater.isBraking || forwardSpeed < 3.5)) {
-          if (!threeTurn.scored) trickFeedEl.textContent = "Edge lost. Hold the same turn through the glide.";
-          interruptThreeTurn();
+        if (threeTurn && (skater.isBraking || forwardSpeed < 3.5 || (!threeTurn.caught && steer !== threeTurn.edge))) {
+          interruptThreeTurn("Edge lost. Keep turning until you release E.");
         }
-        if (threeTurn) {
-          threeTurn.elapsed += dt;
-          const pivot = Math.min(1, threeTurn.elapsed / pivotSeconds);
+        if (threeTurn && !threeTurn.caught) {
+          threeTurn.angle += threeTurn.angularSpeed * dt;
+          const pivot = Math.min(1, threeTurn.angle / Math.PI);
           // Cut the inward point of the tracing as the blade rolls onto its other edge.
           const bladeOffset = (1 - Math.abs(2 * pivot - 1)) ** 2;
           const offsetChange = bladeOffset - threeTurn.bladeOffset;
           skater.pos.x += threeTurn.inwardX * offsetChange;
           skater.pos.z += threeTurn.inwardZ * offsetChange;
           threeTurn.bladeOffset = bladeOffset;
-          skater.turnYaw = threeTurn.edge * Math.PI * pivot * pivot * (3 - 2 * pivot);
-          skater.turnPose = threeTurn.edge * Math.min(1, threeTurn.elapsed / 0.14);
-        } else if (skater.turnYaw || skater.turnPose) {
+          skater.turnYaw = threeTurn.edge * threeTurn.angle;
+          skater.turnPose = threeTurn.edge * Math.min(1, threeTurn.angle / 0.5);
+          if (threeTurn.angle > Math.PI + turnReleaseTolerance) {
+            interruptThreeTurn("Over-rotated. Release E sooner.");
+          } else {
+            showThreeTurnTiming(threeTurn.angle);
+          }
+        } else if (!threeTurn && (skater.turnYaw || skater.turnPose)) {
           skater.turnYaw -= Math.sign(skater.turnYaw) * Math.min(Math.abs(skater.turnYaw), dt * 10);
           skater.turnPose -= Math.sign(skater.turnPose) * Math.min(Math.abs(skater.turnPose), dt * 3);
-        } else if (steer && forwardSpeed >= 8 && !skater.isBraking && !skater.isAirborne && !skater.fall) {
-          if (Math.sign(carveSeconds) !== steer) carveSeconds = 0;
-          carveSeconds = steer * Math.min(1, Math.abs(carveSeconds) + dt);
-        } else {
-          carveSeconds = 0;
         }
       }
 
@@ -3822,8 +3861,8 @@
         if (duck?.standing && skater.duckPose === 0) {
           stopDuck();
           awardGroundTrick("shoot-the-duck", DUCK_POINTS);
-        } else if (threeTurn && !threeTurn.scored && threeTurn.elapsed >= pivotSeconds + exitHoldSeconds) {
-          threeTurn.scored = true;
+        } else if (threeTurn?.caught) {
+          interruptThreeTurn();
           awardGroundTrick("three-turn", THREE_TURN_POINTS);
         }
       }
@@ -3914,6 +3953,7 @@
       window.addEventListener("keyup", (e) => {
         keys[e.code] = false;
         if (pauseMenuOpen || (gameState === "PLAYING" && isSpectatingRound())) return;
+        if (e.code === "KeyE" && gameState === "PLAYING") releaseThreeTurn();
         if (e.code === "KeyC" && gameState === "PLAYING" && gameMode !== "race") releaseDuck();
         if (e.code === "KeyS" && skater.flipState === "tucked") {
           const upright = Math.abs(skater.flipPitch + fullFlip) <= flipLandingTolerance;
@@ -4028,7 +4068,7 @@
             ? roomSpectators.has(myId) ? "Team 1 attacks mint. Team 2 attacks gold."
               : `Attack the ${roomPlayers.get(myId).team === 1 ? "mint" : "gold"} goal. Skate to the ball to dribble.`
             : "Skate to the ball to dribble. Aim for either goal and press Space."
-          : "Skate into a curve. Tap E and hold the curve for a three-turn.";
+          : "For a three-turn, hold E in a fast curve. Release as your skates point backward.";
 
         crystals.forEach((c) => {
           scene.remove(c.mesh);
